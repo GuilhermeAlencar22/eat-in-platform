@@ -1,0 +1,119 @@
+export type OrderStatus = 'PENDING' | 'PREPARING' | 'READY' | 'DELIVERED' | 'CANCELLED'
+export type StaffRole = 'OWNER' | 'MANAGER' | 'WAITER' | 'KITCHEN'
+export type PaymentMethod = 'CREDIT_CARD' | 'DEBIT_CARD' | 'PIX' | 'CASH'
+export type PaymentStatus = 'PENDING' | 'COMPLETED' | 'FAILED'
+
+export interface Restaurant {
+  id: string
+  name: string
+  slug: string
+  description: string | null
+  logo: string | null
+  coverImage: string | null
+  address: string | null
+  phone: string | null
+  openingHours: string | null
+  isOpen: boolean
+  createdAt: Date
+  updatedAt: Date
+}
+
+export interface Table {
+  id: string
+  number: number
+  restaurantId: string
+  qrCode: string
+  label: string | null
+  capacity: number
+  isActive: boolean
+}
+
+export interface Category {
+  id: string
+  name: string
+  restaurantId: string
+  position: number
+  items?: MenuItem[]
+}
+
+export interface MenuItem {
+  id: string
+  name: string
+  description: string | null
+  price: number
+  image: string | null
+  categoryId: string
+  category?: Category
+  available: boolean
+  preparationTime: number | null
+  tags: string[]
+}
+
+export interface Order {
+  id: string
+  number: number
+  tableId: string
+  table?: Table
+  restaurantId: string
+  items: OrderItem[]
+  status: OrderStatus
+  total: number
+  notes: string | null
+  customerName: string | null
+  payment?: Payment | null
+  createdAt: Date
+  updatedAt: Date
+}
+
+export interface OrderItem {
+  id: string
+  orderId: string
+  menuItemId: string
+  menuItem?: MenuItem
+  quantity: number
+  price: number
+  notes: string | null
+}
+
+export interface Payment {
+  id: string
+  orderId: string
+  method: PaymentMethod
+  status: PaymentStatus
+  amount: number
+  splits: PaymentSplit[]
+  createdAt: Date
+}
+
+export interface PaymentSplit {
+  id: string
+  paymentId: string
+  name: string
+  amount: number
+  paid: boolean
+}
+
+export interface Staff {
+  id: string
+  email: string
+  name: string
+  role: StaffRole
+  restaurantId: string
+}
+
+export interface DashboardStats {
+  todayRevenue: number
+  totalOrders: number
+  activeOrders: number
+  averageTicket: number
+  tablesOccupied: number
+  totalTables: number
+  revenueByHour: { hour: number; revenue: number }[]
+  topItems: { name: string; quantity: number; revenue: number }[]
+}
+
+export interface CartItem {
+  menuItem: MenuItem
+  quantity: number
+  notes: string
+}

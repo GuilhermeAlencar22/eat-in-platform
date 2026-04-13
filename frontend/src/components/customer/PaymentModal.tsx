@@ -1,0 +1,199 @@
+'use client'
+
+import { useState } from 'react'
+import { X, CreditCard, Smartphone, Banknote, Users } from 'lucide-react'
+import { motion, AnimatePresence } from 'framer-motion'
+import type { Order, PaymentMethod } from '@eatin/shared'
+import { formatCurrency } from '@/lib/utils'
+import { Button } from '../ui/Button'
+import { api } from '@/lib/api'
+import toast from 'react-hot-toast'
+
+interface PaymentModalProps {
+  order: Order
+  open: boolean
+  onClose: () => void
+  onSuccess: () => void
+}
+
+const PAYMENT_METHODS = [
+  { id: 'PIX', label: 'Pix', icon: Smartphone, color: 'text-emerald-600 bg-emerald-50' },
+  { id: 'CREDIT_CARD', label: 'Cartão de crédito', icon: CreditCard, color: 'text-blue-600 bg-blue-50' },
+  { id: 'DEBIT_CARD', label: 'Cartão de débito', icon: CreditCard, color: 'text-purple-600 bg-purple-50' },
+  { id: 'CASH', label: 'Dinheiro', icon: Banknote, color: 'text-gray-600 bg-gray-100' },
+] as const
+
+interface SplitPerson {
+  name: string
+  amount: number
+}
+
+export function PaymentModal({ order, open, onClose, onSuccess }: PaymentModalProps) {
+  const [method, setMethod] = useState<PaymentMethod>('PIX')
+  const [splitMode, setSplitMode] = useState(false)
+  const [splitCount, setSplitCount] = useState(2)
+  const [splitNames, setSplitNames] = useState<string[]>(['', ''])
+  const [loading, setLoading] = useState(false)
+
+  const splitAmount = order.total / splitCount
+
+  function handleSplitCountChange(count: number) {
+    setSplitCount(count)
+    setSplitNames(Array.from({ length: count }, (_, i) => splitNames[i] || ''))
+  }
+
+  async function handlePay() {
+    setLoading(true)
+    try {
+      const splits = splitMode
+        ? splitNames.map((name, i) => ({
+            name: name || `Pessoa ${i + 1}`,
+            amount: parseFloat(splitAmount.toFixed(2)),
+          }))
+        : undefined
+
+      await api.post(`/orders/${order.id}/payment`, { method, splits })
+      toast.success('Pagamento realizado com sucesso!')
+      onSuccess()
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error ?? 'Erro no pagamento')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <AnimatePresence>
+      {open && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center">
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="absolute inset-0 bg-black/40 backdrop-blur-sm"
+            onClick={onClose}
+          />
+          <motion.div
+            initial={{ opacity: 0, y: 60 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 60 }}
+            transition={{ type: 'spring', damping: 25, stiffness: 300 }}
+            className="relative w-full max-w-md bg-white rounded-t-3xl sm:rounded-3xl z-10 overflow-hidden flex flex-col max-h-[90vh]"
+          >
+            <div className="flex items-center justify-between p-5 pb-4 flex-shrink-0">
+              <h2 className="text-lg font-bold text-gray-900">Pagamento</h2>
+              <button onClick={onClose} className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center">
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto px-5 space-y-5">
+              {/* Total */}
+              <div className="bg-gradient-to-br from-brand-500 to-brand-600 rounded-2xl p-5 text-white">
+                <p className="text-sm opacity-80">Total do pedido #{order.number}</p>
+                <p className="text-4xl font-bold mt-1">{formatCurrency(order.total)}</p>
+              </div>
+
+              {/* Split option */}
+              <button
+                onClick={() => setSplitMode(!splitMode)}
+                className={`w-full flex items-center gap-3 p-4 rounded-2xl border-2 transition-all ${
+                  splitMode ? 'border-brand-400 bg-brand-50' : 'border-gray-100 bg-gray-50'
+                }`}
+              >
+                <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${splitMode ? 'bg-brand-100' : 'bg-white'}`}>
+                  <Users size={18} className={splitMode ? 'text-brand-600' : 'text-gray-500'} />
+                </div>
+                <div className="text-left">
+                  <p className={`font-semibold text-sm ${splitMode ? 'text-brand-700' : 'text-gray-700'}`}>
+                    Dividir conta
+                  </p>
+                  <p className="text-xs text-gray-400">Divida com amigos facilmente</p>
+                </div>
+              </button>
+
+              {splitMode && (
+                <motion.div
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: 'auto' }}
+                  className="space-y-3"
+                >
+                  <div className="flex items-center gap-3">
+                    <p className="text-sm font-semibold text-gray-700">Dividir entre</p>
+                    <div className="flex items-center gap-2 bg-gray-100 rounded-xl p-1">
+                      {[2, 3, 4, 5, 6].map((n) => (
+                        <button
+                          key={n}
+                          onClick={() => handleSplitCountChange(n)}
+                          className={`w-8 h-8 rounded-lg text-sm font-semibold transition-all ${
+                            splitCount === n ? 'bg-brand-500 text-white shadow-sm' : 'text-gray-600'
+                          }`}
+                        >
+                          {n}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="bg-brand-50 rounded-xl p-3 text-center">
+                    <p className="text-2xl font-bold text-brand-600">{formatCurrency(splitAmount)}</p>
+                    <p className="text-xs text-brand-500 mt-0.5">por pessoa</p>
+                  </div>
+
+                  <div className="space-y-2">
+                    {splitNames.map((name, i) => (
+                      <input
+                        key={i}
+                        value={name}
+                        onChange={(e) => {
+                          const names = [...splitNames]
+                          names[i] = e.target.value
+                          setSplitNames(names)
+                        }}
+                        placeholder={`Pessoa ${i + 1}`}
+                        className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-400 transition-all"
+                      />
+                    ))}
+                  </div>
+                </motion.div>
+              )}
+
+              {/* Payment methods */}
+              <div>
+                <p className="text-sm font-semibold text-gray-700 mb-3">Forma de pagamento</p>
+                <div className="grid grid-cols-2 gap-2">
+                  {PAYMENT_METHODS.map((m) => {
+                    const Icon = m.icon
+                    const selected = method === m.id
+                    return (
+                      <button
+                        key={m.id}
+                        onClick={() => setMethod(m.id as PaymentMethod)}
+                        className={`flex items-center gap-2.5 p-3.5 rounded-2xl border-2 transition-all ${
+                          selected ? 'border-brand-400 bg-brand-50' : 'border-gray-100 bg-white hover:border-gray-200'
+                        }`}
+                      >
+                        <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${selected ? 'bg-brand-100' : m.color}`}>
+                          <Icon size={16} className={selected ? 'text-brand-600' : ''} />
+                        </div>
+                        <span className={`text-xs font-semibold leading-tight ${selected ? 'text-brand-700' : 'text-gray-600'}`}>
+                          {m.label}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <div className="p-5 pt-4 flex-shrink-0">
+              <Button onClick={handlePay} loading={loading} className="w-full" size="lg">
+                Pagar {formatCurrency(order.total)}
+              </Button>
+            </div>
+          </motion.div>
+        </div>
+      )}
+    </AnimatePresence>
+  )
+}

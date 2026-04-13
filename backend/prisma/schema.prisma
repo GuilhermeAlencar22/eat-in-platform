@@ -1,0 +1,202 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Restaurant {
+  id           String     @id @default(cuid())
+  name         String
+  slug         String     @unique
+  description  String?
+  logo         String?
+  coverImage   String?
+  address      String?
+  phone        String?
+  openingHours String?
+  isOpen       Boolean    @default(true)
+  tables       Table[]
+  categories   Category[]
+  orders       Order[]
+  staff        Staff[]
+  events       Event[]
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  @@map("restaurants")
+}
+
+model Table {
+  id           String     @id @default(cuid())
+  number       Int
+  restaurantId String
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  qrCode       String     @unique @default(cuid())
+  label        String?
+  capacity     Int        @default(4)
+  isActive     Boolean    @default(true)
+  orders       Order[]
+
+  @@unique([restaurantId, number])
+  @@map("tables")
+}
+
+model Staff {
+  id           String     @id @default(cuid())
+  email        String     @unique
+  password     String
+  name         String
+  role         StaffRole  @default(WAITER)
+  restaurantId String
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  @@map("staff")
+}
+
+enum StaffRole {
+  OWNER
+  MANAGER
+  WAITER
+  KITCHEN
+}
+
+model Category {
+  id           String     @id @default(cuid())
+  name         String
+  restaurantId String
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  items        MenuItem[]
+  position     Int        @default(0)
+  createdAt    DateTime   @default(now())
+
+  @@map("categories")
+}
+
+model MenuItem {
+  id              String      @id @default(cuid())
+  name            String
+  description     String?
+  price           Float
+  image           String?
+  categoryId      String
+  category        Category    @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  available       Boolean     @default(true)
+  preparationTime Int?
+  tags            String[]    @default([])
+  orderItems      OrderItem[]
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  @@map("menu_items")
+}
+
+model Order {
+  id           String      @id @default(cuid())
+  number       Int
+  tableId      String
+  table        Table       @relation(fields: [tableId], references: [id])
+  restaurantId String
+  restaurant   Restaurant  @relation(fields: [restaurantId], references: [id])
+  items        OrderItem[]
+  status       OrderStatus @default(PENDING)
+  total        Float
+  notes        String?
+  customerName String?
+  payment      Payment?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  @@map("orders")
+}
+
+enum OrderStatus {
+  PENDING
+  PREPARING
+  READY
+  DELIVERED
+  CANCELLED
+}
+
+model OrderItem {
+  id         String   @id @default(cuid())
+  orderId    String
+  order      Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  menuItemId String
+  menuItem   MenuItem @relation(fields: [menuItemId], references: [id])
+  quantity   Int
+  price      Float
+  notes      String?
+
+  @@map("order_items")
+}
+
+model Payment {
+  id        String        @id @default(cuid())
+  orderId   String        @unique
+  order     Order         @relation(fields: [orderId], references: [id])
+  method    PaymentMethod
+  status    PaymentStatus @default(PENDING)
+  amount    Float
+  splits    PaymentSplit[]
+  createdAt DateTime      @default(now())
+
+  @@map("payments")
+}
+
+enum PaymentMethod {
+  CREDIT_CARD
+  DEBIT_CARD
+  PIX
+  CASH
+}
+
+enum PaymentStatus {
+  PENDING
+  COMPLETED
+  FAILED
+}
+
+model PaymentSplit {
+  id        String  @id @default(cuid())
+  paymentId String
+  payment   Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  name      String
+  amount    Float
+  paid      Boolean @default(false)
+
+  @@map("payment_splits")
+}
+
+model Event {
+  id            String        @id @default(cuid())
+  restaurantId  String
+  restaurant    Restaurant    @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  title         String
+  description   String?
+  type          EventType     @default(EVENT)
+  discountType  DiscountType?
+  discountValue Float?
+  startDate     DateTime
+  endDate       DateTime
+  active        Boolean       @default(true)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  @@map("events")
+}
+
+enum EventType {
+  EVENT
+  PROMOTION
+}
+
+enum DiscountType {
+  PERCENTAGE
+  FIXED
+  COMBO
+}
