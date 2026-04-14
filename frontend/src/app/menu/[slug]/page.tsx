@@ -2,10 +2,12 @@
 
 import { useState, useEffect, useRef } from 'react'
 import Image from 'next/image'
-import { ShoppingBag, MapPin, Clock } from 'lucide-react'
+import { ShoppingBag, MapPin, Clock, Megaphone, Tag, User, Coins } from 'lucide-react'
 import { motion } from 'framer-motion'
+import Link from 'next/link'
 import { api } from '@/lib/api'
 import { useCartStore } from '@/store/cart'
+import { useCustomerAuth } from '@/store/customerAuth'
 import { MenuItemCard } from '@/components/customer/MenuItemCard'
 import { ItemDetailModal } from '@/components/customer/ItemDetailModal'
 import { CartDrawer } from '@/components/customer/CartDrawer'
@@ -16,13 +18,25 @@ import { cn } from '@/lib/utils'
 
 interface MenuPageProps {
   params: { slug: string }
+  searchParams: { table?: string }
+}
+
+interface ActiveEvent {
+  id: string
+  title: string
+  description?: string
+  type: 'EVENT' | 'PROMOTION'
+  discountType?: 'PERCENTAGE' | 'FIXED' | 'COMBO'
+  discountValue?: number
+  endDate: string
 }
 
 interface RestaurantWithMenu extends Restaurant {
   categories: (Category & { items: MenuItem[] })[]
+  events: ActiveEvent[]
 }
 
-export default function MenuPage({ params }: MenuPageProps) {
+export default function MenuPage({ params, searchParams }: MenuPageProps) {
   const [restaurant, setRestaurant] = useState<RestaurantWithMenu | null>(null)
   const [loading, setLoading] = useState(true)
   const [activeCategory, setActiveCategory] = useState<string>('')
@@ -31,13 +45,24 @@ export default function MenuPage({ params }: MenuPageProps) {
   const sectionRefs = useRef<Record<string, HTMLElement | null>>({})
   const cartCount = useCartStore((s) => s.itemCount())
   const cartTotal = useCartStore((s) => s.total())
+  const setContext = useCartStore((s) => s.setContext)
+  const { customer, isAuthenticated } = useCustomerAuth()
 
   useEffect(() => {
     api.get(`/menu/${params.slug}`).then(({ data }) => {
       setRestaurant(data)
       if (data.categories?.[0]) setActiveCategory(data.categories[0].id)
+
+      // Support ?table=ID QR code format — resolve table and set context
+      if (searchParams.table && data.id) {
+        api.get(`/menu/${params.slug}/table/${searchParams.table}`)
+          .then(({ data: tableData }) => {
+            setContext(tableData.restaurant.id, tableData.id)
+          })
+          .catch(() => { /* ignore — user can still browse menu */ })
+      }
     }).finally(() => setLoading(false))
-  }, [params.slug])
+  }, [params.slug, searchParams.table, setContext])
 
   function scrollToCategory(id: string) {
     setActiveCategory(id)
@@ -107,7 +132,23 @@ export default function MenuPage({ params }: MenuPageProps) {
           </div>
         </div>
 
-        <div className="absolute top-4 right-4">
+        <div className="absolute top-4 right-4 flex items-center gap-2">
+          <Link
+            href={`/menu/${params.slug}/conta`}
+            className="flex items-center gap-1.5 bg-white/20 backdrop-blur-sm text-white px-2.5 py-1 rounded-full text-xs font-semibold hover:bg-white/30 transition-colors"
+          >
+            {isAuthenticated() ? (
+              <>
+                <Coins size={11} className="text-amber-300" />
+                {formatCurrency(customer!.cashback)}
+              </>
+            ) : (
+              <>
+                <User size={11} />
+                Entrar
+              </>
+            )}
+          </Link>
           <span className={cn(
             'px-2.5 py-1 rounded-full text-xs font-bold',
             restaurant.isOpen ? 'bg-emerald-500 text-white' : 'bg-red-500 text-white'
@@ -116,6 +157,60 @@ export default function MenuPage({ params }: MenuPageProps) {
           </span>
         </div>
       </div>
+
+      {/* Active events / promotions */}
+      {restaurant.events?.length > 0 && (
+        <div className="max-w-xl mx-auto px-4 pt-4 space-y-2">
+          {restaurant.events.map((ev) => {
+            const isPromo = ev.type === 'PROMOTION'
+            const discountBadge = ev.discountType === 'PERCENTAGE'
+              ? `${ev.discountValue}% off`
+              : ev.discountType === 'FIXED'
+              ? `R$ ${ev.discountValue?.toFixed(2)} off`
+              : ev.discountType === 'COMBO'
+              ? 'Combo'
+              : null
+            return (
+              <div
+                key={ev.id}
+                className={cn(
+                  'flex items-start gap-3 rounded-2xl px-4 py-3 border',
+                  isPromo
+                    ? 'bg-emerald-50 border-emerald-100'
+                    : 'bg-violet-50 border-violet-100'
+                )}
+              >
+                <div className={cn(
+                  'w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0 mt-0.5',
+                  isPromo ? 'bg-emerald-100' : 'bg-violet-100'
+                )}>
+                  {isPromo
+                    ? <Tag size={15} className="text-emerald-600" />
+                    : <Megaphone size={15} className="text-violet-600" />
+                  }
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <p className={cn('text-sm font-bold', isPromo ? 'text-emerald-800' : 'text-violet-800')}>
+                      {ev.title}
+                    </p>
+                    {discountBadge && (
+                      <span className="text-[10px] font-bold bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full">
+                        {discountBadge}
+                      </span>
+                    )}
+                  </div>
+                  {ev.description && (
+                    <p className={cn('text-xs mt-0.5 line-clamp-2', isPromo ? 'text-emerald-700' : 'text-violet-700')}>
+                      {ev.description}
+                    </p>
+                  )}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      )}
 
       {/* Sticky category nav */}
       <div className="sticky top-0 z-20 bg-white/95 backdrop-blur-md border-b border-gray-100 shadow-sm">

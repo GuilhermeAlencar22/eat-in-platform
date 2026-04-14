@@ -97,7 +97,7 @@ export default function TableLandingPage({ params }: TablePageProps) {
           </div>
         </div>
 
-        <Link href={`/menu/${params.slug}`} className="block mt-6">
+        <Link href={`/menu/${params.slug}?table=${params.tableId}`} className="block mt-6">
           <Button className="w-full" size="lg">
             Ver cardápio
             <ChevronRight size={18} />

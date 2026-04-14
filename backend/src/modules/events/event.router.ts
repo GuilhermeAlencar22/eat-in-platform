@@ -1,5 +1,5 @@
 import { Router } from 'express'
-import { requireAuth } from '../../middleware/auth'
+import { requireAuth, requireRole } from '../../middleware/auth'
 import { EventController } from './event.controller'
 
 const router = Router()
@@ -7,8 +7,8 @@ const router = Router()
 router.use(requireAuth)
 
 router.get('/', EventController.list)
-router.post('/', EventController.create)
-router.patch('/:id', EventController.update)
-router.delete('/:id', EventController.remove)
+router.post('/', requireRole('OWNER', 'MANAGER'), EventController.create)
+router.patch('/:id', requireRole('OWNER', 'MANAGER'), EventController.update)
+router.delete('/:id', requireRole('OWNER', 'MANAGER'), EventController.remove)
 
 export default router

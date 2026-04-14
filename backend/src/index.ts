@@ -17,6 +17,7 @@ import kitchenRouter from './routes/kitchen'
 import dashboardRouter from './routes/dashboard'
 import uploadRouter from './routes/upload'
 import eventRouter from './modules/events/event.router'
+import customerRouter from './routes/customer'
 
 const app = express()
 const httpServer = createServer(app)
@@ -47,6 +48,7 @@ app.use('/api/kitchen', kitchenRouter)
 app.use('/api/dashboard', dashboardRouter)
 app.use('/api/upload', uploadRouter)
 app.use('/api/events', eventRouter)
+app.use('/api/customer', customerRouter)
 
 app.get('/api/health', (_, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() })

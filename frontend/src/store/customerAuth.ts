@@ -1,0 +1,39 @@
+import { create } from 'zustand'
+import { persist } from 'zustand/middleware'
+import type { Customer } from '@eatin/shared'
+
+interface CustomerAuthStore {
+  customer: Customer | null
+  token: string | null
+  isAuthenticated: () => boolean
+  login: (token: string, customer: Customer) => void
+  logout: () => void
+  updateCashback: (cashback: number) => void
+}
+
+export const useCustomerAuth = create<CustomerAuthStore>()(
+  persist(
+    (set, get) => ({
+      customer: null,
+      token: null,
+
+      isAuthenticated: () => !!get().token && !!get().customer,
+
+      login: (token, customer) => {
+        localStorage.setItem('eatin:customer-token', token)
+        set({ token, customer })
+      },
+
+      logout: () => {
+        localStorage.removeItem('eatin:customer-token')
+        set({ token: null, customer: null })
+      },
+
+      updateCashback: (cashback) => {
+        const c = get().customer
+        if (c) set({ customer: { ...c, cashback } })
+      },
+    }),
+    { name: 'eatin-customer' }
+  )
+)

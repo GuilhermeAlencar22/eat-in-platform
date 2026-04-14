@@ -128,14 +128,14 @@ export default function KitchenPage() {
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 flex-shrink-0">
           <div>
-            <h1 className="text-lg font-bold text-white">Cozinha</h1>
+            <h1 className="text-lg font-bold text-gray-900">Cozinha</h1>
             <p className="text-sm text-gray-400">
               {orders.length} {orders.length === 1 ? 'pedido ativo' : 'pedidos ativos'}
             </p>
           </div>
           <button
             onClick={fetchOrders}
-            className="w-9 h-9 bg-white/[0.05] rounded-xl flex items-center justify-center text-gray-400 hover:text-white hover:bg-white/10 transition-all"
+            className="w-9 h-9 bg-gray-100 rounded-xl flex items-center justify-center text-gray-500 hover:text-gray-900 hover:bg-gray-200 transition-all"
           >
             <RefreshCw size={16} />
           </button>
@@ -182,8 +182,8 @@ export default function KitchenPage() {
                   </AnimatePresence>
 
                   {colOrders.length === 0 && (
-                    <div className="flex flex-col items-center justify-center h-32 rounded-2xl border border-dashed border-white/10">
-                      <p className="text-gray-600 text-sm">Vazio</p>
+                    <div className="flex flex-col items-center justify-center h-32 rounded-2xl border border-dashed border-gray-200">
+                      <p className="text-gray-400 text-sm">Vazio</p>
                     </div>
                   )}
                 </div>
@@ -226,23 +226,23 @@ function KitchenOrderCard({
       <div className="flex items-start justify-between">
         <div>
           <div className="flex items-center gap-2">
-            <span className="text-white font-bold text-base">#{order.number}</span>
+            <span className="text-gray-900 font-bold text-base">#{order.number}</span>
             {isUrgent && (
-              <span className="bg-red-500/20 text-red-400 text-[10px] font-bold px-2 py-0.5 rounded-full border border-red-500/20">
+              <span className="bg-red-100 text-red-600 text-[10px] font-bold px-2 py-0.5 rounded-full border border-red-200">
                 URGENTE
               </span>
             )}
           </div>
-          <span className="text-gray-400 text-xs">
+          <span className="text-gray-500 text-xs">
             Mesa {order.table?.number}
             {order.customerName && ` • ${order.customerName}`}
           </span>
         </div>
         <div className={cn(
           'text-xs font-semibold px-2 py-1 rounded-lg',
-          elapsed >= 20 ? 'bg-red-500/20 text-red-400' :
-          elapsed >= 10 ? 'bg-amber-500/20 text-amber-400' :
-          'bg-gray-800 text-gray-400'
+          elapsed >= 20 ? 'bg-red-100 text-red-600' :
+          elapsed >= 10 ? 'bg-amber-100 text-amber-600' :
+          'bg-gray-100 text-gray-500'
         )}>
           {elapsed}min
         </div>
@@ -252,11 +252,11 @@ function KitchenOrderCard({
       <div className="space-y-1.5">
         {order.items.map((item) => (
           <div key={item.id} className="flex items-start gap-2.5">
-            <span className="w-5 h-5 bg-white/10 text-white rounded-lg text-xs font-bold flex items-center justify-center flex-shrink-0 mt-0.5">
+            <span className="w-5 h-5 bg-brand-100 text-brand-700 rounded-lg text-xs font-bold flex items-center justify-center flex-shrink-0 mt-0.5">
               {item.quantity}
             </span>
             <div>
-              <p className="text-white text-sm font-medium leading-tight">{item.menuItem?.name}</p>
+              <p className="text-gray-900 text-sm font-medium leading-tight">{item.menuItem?.name}</p>
               {item.notes && (
                 <p className="text-gray-500 text-xs mt-0.5">⚠ {item.notes}</p>
               )}
@@ -267,8 +267,8 @@ function KitchenOrderCard({
 
       {/* Notes */}
       {order.notes && (
-        <div className="bg-amber-500/10 border border-amber-500/20 rounded-xl px-3 py-2">
-          <p className="text-amber-400 text-xs font-medium">📝 {order.notes}</p>
+        <div className="bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+          <p className="text-amber-700 text-xs font-medium">📝 {order.notes}</p>
         </div>
       )}
 
@@ -289,7 +289,7 @@ function KitchenOrderCard({
         </button>
       )}
 
-      <p className="text-gray-600 text-[10px] text-center">
+      <p className="text-gray-400 text-[10px] text-center">
         {formatTime(order.createdAt)}
       </p>
     </motion.div>

@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react'
 import { Plus, Pencil, Trash2, X, CalendarDays, Tag, Megaphone } from 'lucide-react'
 import { api } from '@/lib/api'
 import { RestaurantLayout } from '@/components/restaurant/RestaurantLayout'
+import { DateTimePicker } from '@/components/ui/DateTimePicker'
 import { cn } from '@/lib/utils'
 import toast from 'react-hot-toast'
 
@@ -36,16 +37,6 @@ const EMPTY_FORM = {
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
-
-function toLocalDatetimeValue(iso: string) {
-  if (!iso) return ''
-  return new Date(iso).toISOString().slice(0, 16)
-}
-
-function toIso(local: string) {
-  if (!local) return ''
-  return new Date(local).toISOString()
-}
 
 function formatDateRange(start: string, end: string) {
   const fmt = (d: string) =>
@@ -102,8 +93,8 @@ export default function EventosPage() {
         type: e.type,
         discountType: e.discountType ?? '',
         discountValue: e.discountValue != null ? String(e.discountValue) : '',
-        startDate: toLocalDatetimeValue(e.startDate),
-        endDate: toLocalDatetimeValue(e.endDate),
+        startDate: e.startDate,
+        endDate: e.endDate,
         active: e.active,
       },
     })
@@ -134,8 +125,8 @@ export default function EventosPage() {
       type: f.type,
       discountType: f.type === 'PROMOTION' && f.discountType ? f.discountType : undefined,
       discountValue: f.discountValue ? Number(f.discountValue) : undefined,
-      startDate: toIso(f.startDate),
-      endDate: toIso(f.endDate),
+      startDate: f.startDate,
+      endDate: f.endDate,
       active: f.active,
     }
 
@@ -340,7 +331,7 @@ export default function EventosPage() {
                           : 'border-gray-100 text-gray-500 hover:border-gray-200'
                       )}
                     >
-                      {t === 'EVENT' ? '🎤 Evento' : '🏷️ Promoção'}
+                      {t === 'EVENT' ? 'Evento' : 'Promoção'}
                     </button>
                   ))}
                 </div>
@@ -368,21 +359,19 @@ export default function EventosPage() {
               </FormField>
 
               {/* Dates */}
-              <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-3">
                 <FormField label="Início *">
-                  <input
-                    type="datetime-local"
+                  <DateTimePicker
                     value={modal.form.startDate}
-                    onChange={(e) => setField('startDate', e.target.value)}
-                    className={inputCls}
+                    onChange={(iso) => setField('startDate', iso)}
+                    placeholder="Data e hora de início"
                   />
                 </FormField>
                 <FormField label="Fim *">
-                  <input
-                    type="datetime-local"
+                  <DateTimePicker
                     value={modal.form.endDate}
-                    onChange={(e) => setField('endDate', e.target.value)}
-                    className={inputCls}
+                    onChange={(iso) => setField('endDate', iso)}
+                    placeholder="Data e hora de fim"
                   />
                 </FormField>
               </div>

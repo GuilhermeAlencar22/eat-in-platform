@@ -117,3 +117,17 @@ export interface CartItem {
   quantity: number
   notes: string
 }
+
+export interface Customer {
+  id: string
+  name: string
+  email: string
+  phone?: string | null
+  cashback: number
+  createdAt?: Date
+}
+
+export interface CustomerOrder extends Order {
+  cashbackUsed: number
+  cashbackEarned: number
+}

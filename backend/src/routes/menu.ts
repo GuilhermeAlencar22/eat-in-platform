@@ -9,6 +9,7 @@ const router = Router()
 
 router.get('/:slug', async (req, res, next) => {
   try {
+    const now = new Date()
     const restaurant = await prisma.restaurant.findUnique({
       where: { slug: req.params.slug },
       include: {
@@ -17,6 +18,10 @@ router.get('/:slug', async (req, res, next) => {
           include: {
             items: { where: { available: true }, orderBy: { name: 'asc' } },
           },
+        },
+        events: {
+          where: { active: true, startDate: { lte: now }, endDate: { gte: now } },
+          orderBy: { startDate: 'asc' },
         },
       },
     })

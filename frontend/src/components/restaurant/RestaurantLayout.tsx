@@ -1,18 +1,27 @@
 'use client'
 
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useRouter, usePathname } from 'next/navigation'
 import Link from 'next/link'
-import { LayoutDashboard, ClipboardList, Utensils, BookOpen, LayoutGrid, LogOut } from 'lucide-react'
+import {
+  LayoutDashboard,
+  ClipboardList,
+  Utensils,
+  BookOpen,
+  LayoutGrid,
+  LogOut,
+  Megaphone,
+} from 'lucide-react'
 import { useAuthStore } from '@/store/auth'
 import { cn } from '@/lib/utils'
 
 const NAV_ITEMS = [
-  { href: '/restaurant/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
-  { href: '/restaurant/pedidos', icon: ClipboardList, label: 'Pedidos' },
-  { href: '/restaurant/cozinha', icon: Utensils, label: 'Cozinha' },
-  { href: '/restaurant/cardapio', icon: BookOpen, label: 'Cardápio' },
-  { href: '/restaurant/mesas', icon: LayoutGrid, label: 'Mesas' },
+  { href: '/restaurant/dashboard', icon: LayoutDashboard, label: 'Dashboard', roles: null },
+  { href: '/restaurant/pedidos', icon: ClipboardList, label: 'Pedidos', roles: null },
+  { href: '/restaurant/cozinha', icon: Utensils, label: 'Cozinha', roles: null },
+  { href: '/restaurant/cardapio', icon: BookOpen, label: 'Cardápio', roles: ['OWNER', 'MANAGER'] },
+  { href: '/restaurant/mesas', icon: LayoutGrid, label: 'Mesas', roles: ['OWNER', 'MANAGER'] },
+  { href: '/restaurant/eventos', icon: Megaphone, label: 'Eventos', roles: ['OWNER', 'MANAGER'] },
 ]
 
 export function RestaurantLayout({ children }: { children: React.ReactNode }) {
@@ -20,12 +29,24 @@ export function RestaurantLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter()
   const pathname = usePathname()
 
+  const [mounted, setMounted] = useState(false)
+
+  // ✅ garante que só renderiza no client
   useEffect(() => {
-    if (!isAuthenticated()) {
+    setMounted(true)
+  }, [])
+
+  // ✅ redirecionamento seguro (só depois do mount)
+  useEffect(() => {
+    if (mounted && !isAuthenticated()) {
       router.replace('/restaurant/login')
     }
-  }, [isAuthenticated, router])
+  }, [mounted, isAuthenticated, router])
 
+  // ❌ evita hydration error
+  if (!mounted) return null
+
+  // ❌ evita render sem auth
   if (!isAuthenticated()) return null
 
   return (
@@ -35,24 +56,31 @@ export function RestaurantLayout({ children }: { children: React.ReactNode }) {
         {/* Logo = nome do restaurante */}
         <div className="px-4 py-4 border-b border-gray-100">
           <p className="font-bold text-gray-900 text-sm truncate hidden lg:block leading-tight">
-            {user?.restaurant.name ?? 'Eat In'}
+            {user?.restaurant?.name ?? 'Eat In'}
           </p>
           <p className="font-bold text-gray-900 text-sm lg:hidden">
-            {user?.restaurant.name?.slice(0, 2).toUpperCase() ?? 'EI'}
+            {user?.restaurant?.name?.slice(0, 2).toUpperCase() ?? 'EI'}
           </p>
         </div>
 
         {/* User info */}
         <div className="px-4 py-3 border-b border-gray-100 hidden lg:block">
           <p className="text-xs text-gray-400 truncate">{user?.name}</p>
-          <p className="text-xs text-gray-500 mt-0.5 capitalize">{user?.role?.toLowerCase()}</p>
+          <p className="text-xs text-gray-500 mt-0.5 capitalize">
+            {user?.role?.toLowerCase()}
+          </p>
         </div>
 
         {/* Nav */}
         <nav className="flex-1 p-2 space-y-0.5 pt-3">
-          {NAV_ITEMS.map((item) => {
+          {NAV_ITEMS.filter(
+            (item) =>
+              item.roles === null ||
+              (user?.role && item.roles.includes(user.role))
+          ).map((item) => {
             const Icon = item.icon
             const active = pathname === item.href
+
             return (
               <Link
                 key={item.href}
@@ -65,7 +93,9 @@ export function RestaurantLayout({ children }: { children: React.ReactNode }) {
                 )}
               >
                 <Icon size={16} className="flex-shrink-0" />
-                <span className="font-medium hidden lg:block">{item.label}</span>
+                <span className="font-medium hidden lg:block">
+                  {item.label}
+                </span>
               </Link>
             )
           })}
@@ -74,7 +104,10 @@ export function RestaurantLayout({ children }: { children: React.ReactNode }) {
         {/* Logout */}
         <div className="p-2 border-t border-gray-100">
           <button
-            onClick={() => { logout(); router.push('/restaurant/login') }}
+            onClick={() => {
+              logout()
+              router.push('/restaurant/login')
+            }}
             className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-50 transition-all w-full text-sm"
           >
             <LogOut size={16} className="flex-shrink-0" />

@@ -43,7 +43,7 @@ export default function LoginPage() {
           <p className="text-gray-500 text-sm mt-1">Acesse o painel do seu restaurante.</p>
         </div>
 
-        <form onSubmit={handleSubmit} className="bg-white border border-gray-200 rounded-2xl p-6 space-y-4">
+        <form onSubmit={handleSubmit} noValidate className="bg-white border border-gray-200 rounded-2xl p-6 space-y-4">
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1.5">E-mail</label>
             <input
