@@ -50,6 +50,8 @@ app.use('/api/upload', uploadRouter)
 app.use('/api/events', eventRouter)
 app.use('/api/customer', customerRouter)
 
+app.get('/', (_, res) => res.json({ name: 'Eat In API', status: 'ok' }))
+
 app.get('/api/health', (_, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() })
 })

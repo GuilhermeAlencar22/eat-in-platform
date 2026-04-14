@@ -90,4 +90,34 @@ router.get('/me', requireCustomer, async (req, res, next) => {
   } catch (err) { next(err) }
 })
 
+// GET /api/customer/restaurants — public list for client dashboard
+router.get('/restaurants', async (req, res, next) => {
+  try {
+    const { search } = req.query
+    const restaurants = await prisma.restaurant.findMany({
+      where: search
+        ? {
+            OR: [
+              { name: { contains: String(search), mode: 'insensitive' } },
+              { description: { contains: String(search), mode: 'insensitive' } },
+            ],
+          }
+        : undefined,
+      select: {
+        id: true,
+        name: true,
+        slug: true,
+        description: true,
+        logo: true,
+        coverImage: true,
+        address: true,
+        openingHours: true,
+        isOpen: true,
+      },
+      orderBy: { name: 'asc' },
+    })
+    return res.json(restaurants)
+  } catch (err) { next(err) }
+})
+
 export default router

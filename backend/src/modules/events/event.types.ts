@@ -9,6 +9,7 @@ const eventBaseSchema = z.object({
   startDate: z.string().datetime(),
   endDate: z.string().datetime(),
   active: z.boolean().optional().default(true),
+  itemIds: z.array(z.string()).optional(),
 })
 
 export const createEventSchema = eventBaseSchema.refine(

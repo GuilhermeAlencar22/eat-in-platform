@@ -89,6 +89,7 @@ model MenuItem {
   preparationTime Int?
   tags            String[]    @default([])
   orderItems      OrderItem[]
+  eventItems      EventItem[]
   createdAt       DateTime    @default(now())
   updatedAt       DateTime    @updatedAt
 
@@ -202,10 +203,22 @@ model Event {
   startDate     DateTime
   endDate       DateTime
   active        Boolean       @default(true)
+  items         EventItem[]
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
 
   @@map("events")
+}
+
+model EventItem {
+  id         String   @id @default(cuid())
+  eventId    String
+  event      Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  menuItemId String
+  menuItem   MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, menuItemId])
+  @@map("event_items")
 }
 
 enum EventType {

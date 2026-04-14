@@ -22,6 +22,7 @@ router.get('/:slug', async (req, res, next) => {
         events: {
           where: { active: true, startDate: { lte: now }, endDate: { gte: now } },
           orderBy: { startDate: 'asc' },
+          include: { items: { select: { menuItemId: true } } },
         },
       },
     })
