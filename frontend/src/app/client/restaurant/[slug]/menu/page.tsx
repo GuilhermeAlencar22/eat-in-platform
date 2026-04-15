@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState, useRef } from 'react'
+import { useEffect, useState, useRef, use } from 'react'
 import Image from 'next/image'
 import { ShoppingBag, ArrowLeft, Tag, Megaphone } from 'lucide-react'
 import { motion } from 'framer-motion'
@@ -12,6 +12,7 @@ import { ItemDetailModal } from '@/components/customer/ItemDetailModal'
 import { CartDrawer } from '@/components/customer/CartDrawer'
 import { PageLoader } from '@/components/ui/Spinner'
 import { formatCurrency, cn } from '@/lib/utils'
+import { imgUrl } from '@/lib/api'
 import type { MenuItem, Category } from '@eatin/shared'
 
 interface ActiveEvent {
@@ -53,12 +54,13 @@ function applyPromotions(item: MenuItem, promotions: ActiveEvent[]): number | nu
   return best
 }
 
-export default function ClientRestaurantMenuPage({ params }: { params: { slug: string } }) {
+export default function ClientRestaurantMenuPage({ params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = use(params)
   const router = useRouter()
   const [restaurant, setRestaurant] = useState<RestaurantData | null>(null)
   const [loading, setLoading] = useState(true)
   const [activeCategory, setActiveCategory] = useState('')
-  const [selectedItem, setSelectedItem] = useState<MenuItem | null>(null)
+  const [selectedItem, setSelectedItem] = useState<{ item: MenuItem; effectivePrice?: number } | null>(null)
   const [cartOpen, setCartOpen] = useState(false)
   const sectionRefs = useRef<Record<string, HTMLElement | null>>({})
   const cartCount = useCartStore((s) => s.itemCount())
@@ -66,12 +68,12 @@ export default function ClientRestaurantMenuPage({ params }: { params: { slug: s
   const setContext = useCartStore((s) => s.setContext)
 
   useEffect(() => {
-    apiClient.get(`/menu/${params.slug}`).then(({ data }) => {
+    apiClient.get(`/menu/${slug}`).then(({ data }) => {
       setRestaurant(data)
       setContext(data.id, '')
       if (data.categories?.[0]) setActiveCategory(data.categories[0].id)
     }).finally(() => setLoading(false))
-  }, [params.slug, setContext])
+  }, [slug, setContext])
 
   useEffect(() => {
     function onScroll() {
@@ -106,15 +108,15 @@ export default function ClientRestaurantMenuPage({ params }: { params: { slug: s
       <div className="sticky top-0 z-20 bg-white border-b border-gray-100 shadow-sm">
         <div className="flex items-center gap-3 px-4 py-3">
           <button
-            onClick={() => router.push(`/client/restaurant/${params.slug}`)}
+            onClick={() => router.push(`/client/restaurant/${slug}`)}
             className="w-9 h-9 flex items-center justify-center rounded-xl hover:bg-gray-100 transition-colors text-gray-600"
           >
             <ArrowLeft size={18} />
           </button>
           <div className="flex items-center gap-2 flex-1 min-w-0">
-            {restaurant.logo && (
+            {imgUrl(restaurant.logo) && (
               <div className="relative w-8 h-8 rounded-lg overflow-hidden border border-gray-200 flex-shrink-0 bg-white">
-                <Image src={restaurant.logo} alt="Logo" fill className="object-cover" sizes="32px" />
+                <Image src={imgUrl(restaurant.logo)!} alt="Logo" fill className="object-cover" sizes="32px" />
               </div>
             )}
             <h1 className="font-bold text-gray-900 text-sm truncate">{restaurant.name}</h1>
@@ -168,14 +170,17 @@ export default function ClientRestaurantMenuPage({ params }: { params: { slug: s
           <section key={cat.id} ref={(el) => { sectionRefs.current[cat.id] = el }}>
             <h2 className="text-lg font-extrabold text-gray-900 mb-3 px-1">{cat.name}</h2>
             <div className="space-y-3">
-              {cat.items.map((item) => (
-                <MenuItemCard
-                  key={item.id}
-                  item={item}
-                  discountedPrice={applyPromotions(item, restaurant.events)}
-                  onSelect={setSelectedItem}
-                />
-              ))}
+              {cat.items.map((item) => {
+                const dp = applyPromotions(item, restaurant.events)
+                return (
+                  <MenuItemCard
+                    key={item.id}
+                    item={item}
+                    discountedPrice={dp}
+                    onSelect={(i) => setSelectedItem({ item: i, effectivePrice: dp ?? undefined })}
+                  />
+                )
+              })}
             </div>
           </section>
         ))}
@@ -201,7 +206,7 @@ export default function ClientRestaurantMenuPage({ params }: { params: { slug: s
       )}
 
       <ItemDetailModal item={selectedItem} onClose={() => setSelectedItem(null)} />
-      <CartDrawer open={cartOpen} onClose={() => setCartOpen(false)} restaurantSlug={params.slug} />
+      <CartDrawer open={cartOpen} onClose={() => setCartOpen(false)} restaurantSlug={slug} />
     </div>
   )
 }

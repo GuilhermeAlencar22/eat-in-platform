@@ -11,20 +11,23 @@ import { Button } from '../ui/Button'
 import toast from 'react-hot-toast'
 
 interface ItemDetailModalProps {
-  item: MenuItem | null
+  item: { item: MenuItem; effectivePrice?: number } | MenuItem | null
   onClose: () => void
 }
 
-export function ItemDetailModal({ item, onClose }: ItemDetailModalProps) {
+export function ItemDetailModal({ item: itemProp, onClose }: ItemDetailModalProps) {
   const [quantity, setQuantity] = useState(1)
   const [notes, setNotes] = useState('')
   const addItem = useCartStore((s) => s.addItem)
 
-  if (!item) return null
+  if (!itemProp) return null
+
+  const item = 'item' in itemProp ? itemProp.item : itemProp
+  const effectivePrice = 'item' in itemProp ? itemProp.effectivePrice : undefined
 
   function handleAdd() {
     for (let i = 0; i < quantity; i++) {
-      addItem(item!, notes)
+      addItem(item!, notes, effectivePrice)
     }
     toast.success(`${item!.name} adicionado ao carrinho`)
     onClose()
@@ -68,9 +71,14 @@ export function ItemDetailModal({ item, onClose }: ItemDetailModalProps) {
           <div className="p-5 flex-1 overflow-y-auto">
             <div className="flex items-start justify-between gap-3">
               <h2 className="text-xl font-bold text-gray-900 leading-tight">{item.name}</h2>
-              <span className="text-xl font-bold text-brand-500 flex-shrink-0">
-                {formatCurrency(item.price)}
-              </span>
+              <div className="flex flex-col items-end flex-shrink-0">
+                <span className="text-xl font-bold text-brand-500">
+                  {formatCurrency(effectivePrice ?? item.price)}
+                </span>
+                {effectivePrice != null && effectivePrice < item.price && (
+                  <span className="text-sm text-gray-400 line-through">{formatCurrency(item.price)}</span>
+                )}
+              </div>
             </div>
 
             {item.preparationTime && (

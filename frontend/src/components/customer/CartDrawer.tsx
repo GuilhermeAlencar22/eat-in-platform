@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { X, Plus, Minus, ShoppingBag, ChevronRight, Trash2, User, LogOut, Coins } from 'lucide-react'
+import { X, Plus, Minus, ShoppingBag, ChevronRight, Trash2, User, LogOut, Coins, Truck, Utensils } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useCartStore } from '@/store/cart'
 import { useCustomerAuth } from '@/store/customerAuth'
@@ -29,17 +29,22 @@ export function CartDrawer({ open, onClose, restaurantSlug }: CartDrawerProps) {
   const [authOpen, setAuthOpen] = useState(false)
   const router = useRouter()
 
+  const baseTotal = items.reduce((sum, i) => sum + i.menuItem.price * i.quantity, 0)
   const subtotal = total()
+  const promoSavings = parseFloat((baseTotal - subtotal).toFixed(2))
   const cashbackAvailable = customer?.cashback ?? 0
   const cashbackDiscount = useCashback ? Math.min(cashbackAvailable, subtotal) : 0
   const orderTotal = Math.max(0, subtotal - cashbackDiscount)
 
   async function handlePlaceOrder() {
-    if (!restaurantId || !tableId) {
-      toast.error('Escaneie o QR code da mesa para fazer um pedido')
+    if (!restaurantId) {
+      toast.error('Restaurante não identificado')
       return
     }
     if (items.length === 0) { toast.error('Carrinho vazio'); return }
+
+    // Determine order type
+    const orderType = tableId ? 'TABLE' : 'DELIVERY'
 
     setLoading(true)
     try {
@@ -49,8 +54,9 @@ export function CartDrawer({ open, onClose, restaurantSlug }: CartDrawerProps) {
       if (customerToken) headers['Authorization'] = `Bearer ${customerToken}`
 
       const { data: order } = await api.post('/orders', {
-        tableId,
+        tableId: tableId || undefined,
         restaurantId,
+        orderType,
         customerName: isAuthenticated() ? undefined : (name || undefined),
         useCashback,
         items: items.map((item) => ({
@@ -103,6 +109,15 @@ export function CartDrawer({ open, onClose, restaurantSlug }: CartDrawerProps) {
                 <div className="flex items-center gap-2">
                   <ShoppingBag size={20} className="text-brand-500" />
                   <h2 className="text-lg font-bold text-gray-900">Seu pedido</h2>
+                  {tableId ? (
+                    <span className="flex items-center gap-1 bg-brand-50 text-brand-600 text-xs font-semibold px-2 py-0.5 rounded-full">
+                      <Utensils size={10} /> Mesa
+                    </span>
+                  ) : restaurantId ? (
+                    <span className="flex items-center gap-1 bg-blue-50 text-blue-600 text-xs font-semibold px-2 py-0.5 rounded-full">
+                      <Truck size={10} /> Delivery
+                    </span>
+                  ) : null}
                 </div>
                 <button onClick={onClose} className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center">
                   <X size={16} />
@@ -200,7 +215,12 @@ export function CartDrawer({ open, onClose, restaurantSlug }: CartDrawerProps) {
                             <p className="font-semibold text-gray-900 text-sm">{item.menuItem.name}</p>
                             {item.notes && <p className="text-xs text-gray-400 mt-0.5">{item.notes}</p>}
                             <p className="text-brand-500 font-bold text-sm mt-1">
-                              {formatCurrency(item.menuItem.price * item.quantity)}
+                              {formatCurrency((item.effectivePrice ?? item.menuItem.price) * item.quantity)}
+                              {item.effectivePrice != null && item.effectivePrice < item.menuItem.price && (
+                                <span className="ml-1.5 text-xs text-gray-400 line-through font-normal">
+                                  {formatCurrency(item.menuItem.price * item.quantity)}
+                                </span>
+                              )}
                             </p>
                           </div>
                           <div className="flex items-center gap-2">
@@ -227,10 +247,16 @@ export function CartDrawer({ open, onClose, restaurantSlug }: CartDrawerProps) {
 
                   {/* Footer */}
                   <div className="p-5 border-t border-gray-100 space-y-3 flex-shrink-0">
-                    {cashbackDiscount > 0 && (
+                    {(promoSavings > 0 || cashbackDiscount > 0) && (
                       <div className="flex items-center justify-between text-sm">
                         <span className="text-gray-500">Subtotal</span>
-                        <span className="text-gray-500">{formatCurrency(subtotal)}</span>
+                        <span className="text-gray-500">{formatCurrency(baseTotal)}</span>
+                      </div>
+                    )}
+                    {promoSavings > 0 && (
+                      <div className="flex items-center justify-between text-sm">
+                        <span className="text-emerald-600 font-medium">Promoção aplicada</span>
+                        <span className="text-emerald-600 font-medium">-{formatCurrency(promoSavings)}</span>
                       </div>
                     )}
                     {cashbackDiscount > 0 && (

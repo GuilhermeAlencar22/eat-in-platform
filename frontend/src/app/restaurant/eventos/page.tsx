@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { Plus, Pencil, Trash2, X, CalendarDays, Tag, Megaphone } from 'lucide-react'
+import { Plus, Pencil, Trash2, X, CalendarDays, Tag, Megaphone, ChevronDown } from 'lucide-react'
 import { api } from '@/lib/api'
 import { RestaurantLayout } from '@/components/restaurant/RestaurantLayout'
 import { DateTimePicker } from '@/components/ui/DateTimePicker'
@@ -23,6 +23,14 @@ interface Event {
   startDate: string
   endDate: string
   active: boolean
+  items?: { menuItemId: string }[]
+}
+
+interface MenuItemFlat {
+  id: string
+  name: string
+  price: number
+  categoryName: string
 }
 
 const EMPTY_FORM = {
@@ -34,6 +42,7 @@ const EMPTY_FORM = {
   startDate: '',
   endDate: '',
   active: true,
+  itemIds: [] as string[],
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -61,6 +70,7 @@ function discountLabel(e: Event) {
 
 export default function EventosPage() {
   const [events, setEvents] = useState<Event[]>([])
+  const [menuItems, setMenuItems] = useState<MenuItemFlat[]>([])
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState<'ALL' | EventType>('ALL')
   const [modal, setModal] = useState<{ open: boolean; editing?: Event; form: typeof EMPTY_FORM }>({
@@ -77,7 +87,17 @@ export default function EventosPage() {
     }
   }
 
-  useEffect(() => { loadEvents() }, [])
+  async function loadMenuItems() {
+    try {
+      const { data } = await api.get('/menu/manage/full')
+      const flat: MenuItemFlat[] = data.flatMap((cat: any) =>
+        cat.items.map((item: any) => ({ id: item.id, name: item.name, price: item.price, categoryName: cat.name }))
+      )
+      setMenuItems(flat)
+    } catch { /* silently fail */ }
+  }
+
+  useEffect(() => { loadEvents(); loadMenuItems() }, [])
 
   function openNew() {
     setModal({ open: true, form: { ...EMPTY_FORM } })
@@ -96,6 +116,7 @@ export default function EventosPage() {
         startDate: e.startDate,
         endDate: e.endDate,
         active: e.active,
+        itemIds: e.items?.map((i) => i.menuItemId) ?? [],
       },
     })
   }
@@ -119,15 +140,17 @@ export default function EventosPage() {
       return
     }
 
+    const isPromotion = f.type === 'PROMOTION'
     const payload = {
       title: f.title.trim(),
       description: f.description || undefined,
       type: f.type,
-      discountType: f.type === 'PROMOTION' && f.discountType ? f.discountType : undefined,
-      discountValue: f.discountValue ? Number(f.discountValue) : undefined,
+      discountType: isPromotion && f.discountType ? f.discountType : undefined,
+      discountValue: isPromotion && f.discountValue ? Number(f.discountValue) : undefined,
       startDate: f.startDate,
       endDate: f.endDate,
       active: f.active,
+      itemIds: isPromotion && f.itemIds.length > 0 ? f.itemIds : undefined,
     }
 
     try {
@@ -253,6 +276,11 @@ export default function EventosPage() {
                                 {discount}
                               </span>
                             )}
+                            {event.items && event.items.length > 0 && (
+                              <span className="flex-shrink-0 text-[10px] font-medium bg-gray-100 text-gray-600 px-2 py-0.5 rounded-full">
+                                {event.items.length} produto(s)
+                              </span>
+                            )}
                           </div>
                           {event.description && (
                             <p className="text-xs text-gray-400 mt-0.5 line-clamp-1">{event.description}</p>
@@ -323,7 +351,7 @@ export default function EventosPage() {
                   {(['EVENT', 'PROMOTION'] as const).map((t) => (
                     <button
                       key={t}
-                      onClick={() => { setField('type', t); if (t === 'EVENT') setField('discountType', '') }}
+                      onClick={() => { setField('type', t); if (t === 'EVENT') { setField('discountType', ''); setField('itemIds', []) } }}
                       className={cn(
                         'flex-1 py-2.5 rounded-xl text-sm font-semibold border-2 transition-all',
                         modal.form.type === t
@@ -404,6 +432,55 @@ export default function EventosPage() {
                         className={inputCls}
                       />
                     </FormField>
+                  )}
+                </div>
+              )}
+
+              {/* Product selector — only for PROMOTION */}
+              {modal.form.type === 'PROMOTION' && menuItems.length > 0 && (
+                <div>
+                  <label className="block text-xs font-medium text-gray-600 mb-1.5">
+                    Produtos em promoção <span className="text-gray-400">(opcional — vazio = todos)</span>
+                  </label>
+                  <div className="border border-gray-200 rounded-xl max-h-40 overflow-y-auto divide-y divide-gray-50">
+                    {menuItems.map((item) => {
+                      const selected = modal.form.itemIds.includes(item.id)
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            const ids = modal.form.itemIds.includes(item.id)
+                              ? modal.form.itemIds.filter((id) => id !== item.id)
+                              : [...modal.form.itemIds, item.id]
+                            setField('itemIds', ids)
+                          }}
+                          className={cn(
+                            'w-full flex items-center gap-3 px-3 py-2 text-left transition-colors',
+                            selected ? 'bg-emerald-50' : 'hover:bg-gray-50'
+                          )}
+                        >
+                          <div className={cn(
+                            'w-4 h-4 rounded flex items-center justify-center border flex-shrink-0',
+                            selected ? 'bg-emerald-500 border-emerald-500' : 'border-gray-300'
+                          )}>
+                            {selected && <span className="text-white text-[10px] font-bold">✓</span>}
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <p className="text-sm text-gray-800 truncate">{item.name}</p>
+                            <p className="text-xs text-gray-400">{item.categoryName}</p>
+                          </div>
+                          <span className="text-xs text-gray-500 flex-shrink-0">
+                            R$ {item.price.toFixed(2)}
+                          </span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                  {modal.form.itemIds.length > 0 && (
+                    <p className="text-xs text-emerald-600 mt-1 font-medium">
+                      {modal.form.itemIds.length} produto(s) selecionado(s)
+                    </p>
                   )}
                 </div>
               )}

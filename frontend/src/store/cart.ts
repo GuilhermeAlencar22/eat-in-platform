@@ -9,7 +9,7 @@ interface CartStore {
   items: CartItem[]
   setContext: (restaurantId: string, tableId: string) => void
   setCustomerName: (name: string) => void
-  addItem: (menuItem: MenuItem, notes?: string) => void
+  addItem: (menuItem: MenuItem, notes?: string, effectivePrice?: number) => void
   removeItem: (menuItemId: string) => void
   updateQuantity: (menuItemId: string, quantity: number) => void
   clearCart: () => void
@@ -28,7 +28,7 @@ export const useCartStore = create<CartStore>()(
       setContext: (restaurantId, tableId) => set({ restaurantId, tableId }),
       setCustomerName: (name) => set({ customerName: name }),
 
-      addItem: (menuItem, notes = '') => {
+      addItem: (menuItem, notes = '', effectivePrice) => {
         const items = get().items
         const existing = items.find((i) => i.menuItem.id === menuItem.id && i.notes === notes)
 
@@ -36,12 +36,12 @@ export const useCartStore = create<CartStore>()(
           set({
             items: items.map((i) =>
               i.menuItem.id === menuItem.id && i.notes === notes
-                ? { ...i, quantity: i.quantity + 1 }
+                ? { ...i, quantity: i.quantity + 1, effectivePrice: effectivePrice ?? i.effectivePrice }
                 : i
             ),
           })
         } else {
-          set({ items: [...items, { menuItem, quantity: 1, notes }] })
+          set({ items: [...items, { menuItem, quantity: 1, notes, effectivePrice }] })
         }
       },
 
@@ -64,7 +64,7 @@ export const useCartStore = create<CartStore>()(
       clearCart: () => set({ items: [] }),
 
       total: () =>
-        get().items.reduce((sum, item) => sum + item.menuItem.price * item.quantity, 0),
+        get().items.reduce((sum, item) => sum + (item.effectivePrice ?? item.menuItem.price) * item.quantity, 0),
 
       itemCount: () => get().items.reduce((sum, item) => sum + item.quantity, 0),
     }),

@@ -5,7 +5,7 @@ import Image from 'next/image'
 import { ShoppingBag, MapPin, Clock, Megaphone, Tag, User, Coins } from 'lucide-react'
 import { motion } from 'framer-motion'
 import Link from 'next/link'
-import { api } from '@/lib/api'
+import { api, imgUrl } from '@/lib/api'
 import { useCartStore } from '@/store/cart'
 import { useCustomerAuth } from '@/store/customerAuth'
 import { MenuItemCard } from '@/components/customer/MenuItemCard'
@@ -29,6 +29,23 @@ interface ActiveEvent {
   discountType?: 'PERCENTAGE' | 'FIXED' | 'COMBO'
   discountValue?: number
   endDate: string
+  items?: { menuItemId: string }[]
+}
+
+function applyPromoToItem(itemId: string, price: number, events: ActiveEvent[]): { finalPrice: number; originalPrice: number | null } {
+  for (const ev of events) {
+    if (ev.type !== 'PROMOTION' || !ev.discountValue) continue
+    const appliesToAll = !ev.items || ev.items.length === 0
+    const applies = appliesToAll || ev.items!.some((i) => i.menuItemId === itemId)
+    if (!applies) continue
+    if (ev.discountType === 'PERCENTAGE') {
+      return { finalPrice: price * (1 - ev.discountValue / 100), originalPrice: price }
+    }
+    if (ev.discountType === 'FIXED') {
+      return { finalPrice: Math.max(0, price - ev.discountValue), originalPrice: price }
+    }
+  }
+  return { finalPrice: price, originalPrice: null }
 }
 
 interface RestaurantWithMenu extends Restaurant {
@@ -40,7 +57,7 @@ export default function MenuPage({ params, searchParams }: MenuPageProps) {
   const [restaurant, setRestaurant] = useState<RestaurantWithMenu | null>(null)
   const [loading, setLoading] = useState(true)
   const [activeCategory, setActiveCategory] = useState<string>('')
-  const [selectedItem, setSelectedItem] = useState<MenuItem | null>(null)
+  const [selectedItem, setSelectedItem] = useState<{ item: MenuItem; effectivePrice?: number } | null>(null)
   const [cartOpen, setCartOpen] = useState(false)
   const sectionRefs = useRef<Record<string, HTMLElement | null>>({})
   const cartCount = useCartStore((s) => s.itemCount())
@@ -100,16 +117,16 @@ export default function MenuPage({ params, searchParams }: MenuPageProps) {
     <div className="min-h-screen bg-gray-50 pb-28">
       {/* Cover */}
       <div className="relative h-52 bg-gray-200">
-        {restaurant.coverImage && (
-          <Image src={restaurant.coverImage} alt={restaurant.name} fill className="object-cover" priority sizes="100vw" />
+        {imgUrl(restaurant.coverImage) && (
+          <Image src={imgUrl(restaurant.coverImage)!} alt={restaurant.name} fill className="object-cover" priority sizes="100vw" />
         )}
         <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/10 to-transparent" />
 
         <div className="absolute bottom-0 left-0 right-0 p-5">
           <div className="flex items-end gap-3">
-            {restaurant.logo && (
+            {imgUrl(restaurant.logo) && (
               <div className="relative w-14 h-14 rounded-2xl overflow-hidden border-2 border-white shadow-lg flex-shrink-0 bg-white">
-                <Image src={restaurant.logo} alt="Logo" fill className="object-cover" sizes="56px" />
+                <Image src={imgUrl(restaurant.logo)!} alt="Logo" fill className="object-cover" sizes="56px" />
               </div>
             )}
             <div>
@@ -241,9 +258,29 @@ export default function MenuPage({ params, searchParams }: MenuPageProps) {
           >
             <h2 className="text-lg font-extrabold text-gray-900 mb-3 px-1">{cat.name}</h2>
             <div className="space-y-3">
-              {cat.items.map((item) => (
-                <MenuItemCard key={item.id} item={item} onSelect={setSelectedItem} />
-              ))}
+              {cat.items.map((item) => {
+                const promos = restaurant.events.filter((e) => e.type === 'PROMOTION')
+                const { finalPrice, originalPrice } = applyPromoToItem(item.id, item.price, promos)
+                const badge = promos.find((e) => {
+                  const appliesToAll = !e.items || e.items.length === 0
+                  return appliesToAll || e.items!.some((i) => i.menuItemId === item.id)
+                })
+                const badgeLabel = badge?.discountType === 'PERCENTAGE'
+                  ? `${badge.discountValue}% off`
+                  : badge?.discountType === 'FIXED'
+                  ? `R$${badge.discountValue?.toFixed(0)} off`
+                  : null
+                const effectivePromo = originalPrice !== null ? finalPrice : null
+                return (
+                  <MenuItemCard
+                    key={item.id}
+                    item={item}
+                    onSelect={(i) => setSelectedItem({ item: i, effectivePrice: effectivePromo ?? undefined })}
+                    promoPrice={effectivePromo}
+                    promoBadge={badgeLabel}
+                  />
+                )
+              })}
             </div>
           </section>
         ))}

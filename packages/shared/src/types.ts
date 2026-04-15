@@ -116,6 +116,7 @@ export interface CartItem {
   menuItem: MenuItem
   quantity: number
   notes: string
+  effectivePrice?: number // discounted price, if a promotion applies
 }
 
 export interface Customer {

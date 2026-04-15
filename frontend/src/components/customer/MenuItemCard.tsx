@@ -10,10 +10,16 @@ import { useCartStore } from '@/store/cart'
 interface MenuItemCardProps {
   item: MenuItem
   onSelect: (item: MenuItem) => void
+  discountedPrice?: number | null
+  promoPrice?: number | null
+  promoBadge?: string | null
 }
 
-export function MenuItemCard({ item, onSelect }: MenuItemCardProps) {
+export function MenuItemCard({ item, onSelect, discountedPrice, promoPrice, promoBadge }: MenuItemCardProps) {
   const addItem = useCartStore((s) => s.addItem)
+  const effectivePrice = discountedPrice ?? promoPrice ?? null
+  const displayPrice = effectivePrice ?? item.price
+  const originalPrice = effectivePrice != null ? item.price : null
 
   return (
     <motion.div
@@ -52,7 +58,15 @@ export function MenuItemCard({ item, onSelect }: MenuItemCardProps) {
 
         <div className="flex items-center justify-between mt-2.5">
           <div>
-            <span className="font-bold text-gray-900 text-base">{formatCurrency(item.price)}</span>
+            <div className="flex items-center gap-2">
+              <span className="font-bold text-gray-900 text-base">{formatCurrency(displayPrice)}</span>
+              {originalPrice != null && (
+                <span className="text-xs text-gray-400 line-through">{formatCurrency(originalPrice)}</span>
+              )}
+              {promoBadge && (
+                <span className="text-[10px] font-bold bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded-full">{promoBadge}</span>
+              )}
+            </div>
             {item.preparationTime && (
               <span className="flex items-center gap-1 text-xs text-gray-400 mt-0.5">
                 <Clock size={10} />
@@ -64,7 +78,7 @@ export function MenuItemCard({ item, onSelect }: MenuItemCardProps) {
           <button
             onClick={(e) => {
               e.stopPropagation()
-              addItem(item)
+              addItem(item, '', effectivePrice ?? undefined)
             }}
             className="w-8 h-8 rounded-xl bg-brand-500 text-white flex items-center justify-center hover:bg-brand-600 active:scale-90 transition-all shadow-sm"
           >
