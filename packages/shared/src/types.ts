@@ -1,4 +1,5 @@
 export type OrderStatus = 'PENDING' | 'PREPARING' | 'READY' | 'DELIVERED' | 'CANCELLED'
+export type OrderPaymentStatus = 'AWAITING_PAYMENT' | 'PARTIALLY_PAID' | 'PAID'
 export type StaffRole = 'OWNER' | 'MANAGER' | 'WAITER' | 'KITCHEN'
 export type PaymentMethod = 'CREDIT_CARD' | 'DEBIT_CARD' | 'PIX' | 'CASH'
 export type PaymentStatus = 'PENDING' | 'COMPLETED' | 'FAILED'
@@ -57,10 +58,15 @@ export interface Order {
   restaurantId: string
   items: OrderItem[]
   status: OrderStatus
+  paymentStatus: OrderPaymentStatus
   total: number
+  tip: number
   notes: string | null
   customerName: string | null
+  cashbackUsed: number
+  cashbackEarned: number
   payment?: Payment | null
+  orderType?: string
   createdAt: Date
   updatedAt: Date
 }

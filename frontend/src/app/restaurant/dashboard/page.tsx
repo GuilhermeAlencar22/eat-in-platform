@@ -61,9 +61,9 @@ export default function DashboardPage() {
     <RestaurantLayout>
       <div className="flex-1 overflow-y-auto bg-gray-50">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-5 border-b border-gray-100">
+        <div className="flex items-center justify-between px-6 py-5 border-b border-gray-100 bg-white">
           <div>
-            <h1 className="text-lg font-bold text-white">Dashboard</h1>
+            <h1 className="text-lg font-bold text-gray-900">Dashboard</h1>
             <p className="text-sm text-gray-500">
               {new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })}
             </p>
@@ -154,11 +154,11 @@ export default function DashboardPage() {
                 <div className="space-y-3">
                   {stats.topItems.map((item, i) => (
                     <div key={item.name} className="flex items-center gap-3">
-                      <span className="w-6 h-6 rounded-lg bg-brand-500/20 text-brand-400 text-xs font-bold flex items-center justify-center flex-shrink-0">
+                      <span className="w-6 h-6 rounded-lg bg-brand-100 text-brand-600 text-xs font-bold flex items-center justify-center flex-shrink-0">
                         {i + 1}
                       </span>
                       <div className="flex-1 min-w-0">
-                        <p className="text-white text-sm font-medium truncate">{item.name}</p>
+                        <p className="text-gray-900 text-sm font-medium truncate">{item.name}</p>
                         <p className="text-gray-500 text-xs">{item.quantity}x • {formatCurrency(item.revenue)}</p>
                       </div>
                     </div>
@@ -193,14 +193,14 @@ export default function DashboardPage() {
                       ))}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-white/[0.04]">
+                  <tbody className="divide-y divide-gray-50">
                     {recentOrders.map((order) => (
-                      <tr key={order.id} className="hover:bg-white/[0.02] transition-colors">
-                        <td className="py-3 pr-4 font-bold text-white">#{order.number}</td>
-                        <td className="py-3 pr-4 text-gray-300">Mesa {order.table?.number}</td>
-                        <td className="py-3 pr-4 text-gray-400">{order.customerName ?? '—'}</td>
-                        <td className="py-3 pr-4 text-gray-400">{order.items.length} item(s)</td>
-                        <td className="py-3 pr-4 font-semibold text-white">{formatCurrency(order.total)}</td>
+                      <tr key={order.id} className="hover:bg-gray-50 transition-colors">
+                        <td className="py-3 pr-4 font-bold text-gray-900">#{order.number}</td>
+                        <td className="py-3 pr-4 text-gray-700">Mesa {order.table?.number}</td>
+                        <td className="py-3 pr-4 text-gray-600">{order.customerName ?? '—'}</td>
+                        <td className="py-3 pr-4 text-gray-600">{order.items.length} item(s)</td>
+                        <td className="py-3 pr-4 font-semibold text-gray-900">{formatCurrency(order.total)}</td>
                         <td className="py-3 pr-4">
                           <OrderStatusBadge status={order.status as OrderStatus} />
                         </td>

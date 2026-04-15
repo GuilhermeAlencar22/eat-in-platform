@@ -71,6 +71,11 @@ export function CartDrawer({ open, onClose, restaurantSlug }: CartDrawerProps) {
         return
       }
 
+      // Persist active order so the customer can recover after closing the tab
+      if (tableId) {
+        localStorage.setItem(`eatin:active-order:${tableId}`, order.id)
+      }
+
       clearCart()
       setUseCashback(false)
       onClose()

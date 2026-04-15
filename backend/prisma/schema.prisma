@@ -18,11 +18,19 @@ model Restaurant {
   phone        String?
   openingHours String?
   isOpen       Boolean    @default(true)
+  cuisineType  String?
+  petFriendly  Boolean    @default(false)
+  smokingArea  Boolean    @default(false)
+  accessible   Boolean    @default(false)
+  parkingType  String?    // "street" | "valet" | "none"
+  parkingEase  String?    // "easy" | "hard"
   tables       Table[]
   categories   Category[]
   orders       Order[]
   staff        Staff[]
   events       Event[]
+  waiterCalls  WaiterCall[]
+  reviews      Review[]
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
 
@@ -39,6 +47,7 @@ model Table {
   capacity     Int        @default(4)
   isActive     Boolean    @default(true)
   orders       Order[]
+  waiterCalls  WaiterCall[]
 
   @@unique([restaurantId, number])
   @@map("tables")
@@ -99,22 +108,27 @@ model MenuItem {
 model Order {
   id           String      @id @default(cuid())
   number       Int
-  tableId      String
-  table        Table       @relation(fields: [tableId], references: [id])
+  orderType    String      @default("TABLE")
+  tableId      String?
+  table        Table?      @relation(fields: [tableId], references: [id])
   restaurantId String
   restaurant   Restaurant  @relation(fields: [restaurantId], references: [id])
   customerId   String?
   customer     Customer?   @relation(fields: [customerId], references: [id])
   items        OrderItem[]
+  waiterCalls  WaiterCall[]
+  review       Review?
   status       OrderStatus @default(PENDING)
   total        Float
-  notes        String?
-  customerName String?
-  cashbackUsed Float       @default(0)
-  cashbackEarned Float     @default(0)
-  payment      Payment?
-  createdAt    DateTime    @default(now())
-  updatedAt    DateTime    @updatedAt
+  notes          String?
+  customerName   String?
+  cashbackUsed   Float              @default(0)
+  cashbackEarned Float              @default(0)
+  tip            Float              @default(0)
+  paymentStatus  OrderPaymentStatus @default(AWAITING_PAYMENT)
+  payment        Payment?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
 
   @@map("orders")
 }
@@ -127,6 +141,7 @@ model Customer {
   phone     String?
   cashback  Float    @default(0)
   orders    Order[]
+  reviews   Review[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -139,6 +154,33 @@ enum OrderStatus {
   READY
   DELIVERED
   CANCELLED
+}
+
+enum OrderPaymentStatus {
+  AWAITING_PAYMENT
+  PARTIALLY_PAID
+  PAID
+}
+
+model WaiterCall {
+  id           String          @id @default(cuid())
+  orderId      String
+  order        Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  tableId      String
+  table        Table           @relation(fields: [tableId], references: [id], onDelete: Cascade)
+  restaurantId String
+  restaurant   Restaurant      @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  status       WaiterCallStatus @default(PENDING)
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  @@map("waiter_calls")
+}
+
+enum WaiterCallStatus {
+  PENDING
+  ATTENDING
+  DONE
 }
 
 model OrderItem {
@@ -230,4 +272,19 @@ enum DiscountType {
   PERCENTAGE
   FIXED
   COMBO
+}
+
+model Review {
+  id           String    @id @default(cuid())
+  restaurantId String
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  orderId      String    @unique
+  order        Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  customerId   String?
+  customer     Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  rating       Int       // 1-5
+  comment      String?
+  createdAt    DateTime  @default(now())
+
+  @@map("reviews")
 }

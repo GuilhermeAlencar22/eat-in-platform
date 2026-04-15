@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation'
 import { apiClient } from '@/lib/apiClient'
 import { PageLoader } from '@/components/ui/Spinner'
 import { cn } from '@/lib/utils'
+import { imgUrl } from '@/lib/api'
 
 interface ActiveEvent {
   id: string
@@ -60,9 +61,9 @@ export default function ClientRestaurantEventsPage({ params }: { params: { slug:
             <ArrowLeft size={18} />
           </button>
           <div className="flex items-center gap-2 flex-1 min-w-0">
-            {restaurant.logo && (
+            {imgUrl(restaurant.logo) && (
               <div className="relative w-8 h-8 rounded-lg overflow-hidden border border-gray-200 flex-shrink-0 bg-white">
-                <Image src={restaurant.logo} alt="Logo" fill className="object-cover" sizes="32px" />
+                <Image src={imgUrl(restaurant.logo)!} alt="Logo" fill className="object-cover" sizes="32px" />
               </div>
             )}
             <div className="min-w-0">

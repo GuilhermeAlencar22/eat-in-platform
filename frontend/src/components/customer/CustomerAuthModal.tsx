@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { X, User, Mail, Lock, Phone } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { api } from '@/lib/api'
@@ -11,11 +11,17 @@ import toast from 'react-hot-toast'
 interface CustomerAuthModalProps {
   open: boolean
   onClose: () => void
+  initialTab?: 'login' | 'register'
 }
 
-export function CustomerAuthModal({ open, onClose }: CustomerAuthModalProps) {
-  const [tab, setTab] = useState<'login' | 'register'>('login')
+export function CustomerAuthModal({ open, onClose, initialTab = 'login' }: CustomerAuthModalProps) {
+  const [tab, setTab] = useState<'login' | 'register'>(initialTab)
   const [loading, setLoading] = useState(false)
+
+  // Sync tab when modal opens with a different initialTab
+  useEffect(() => {
+    if (open) setTab(initialTab)
+  }, [open, initialTab])
   const login = useCustomerAuth((s) => s.login)
 
   const [form, setForm] = useState({ name: '', email: '', password: '', phone: '' })

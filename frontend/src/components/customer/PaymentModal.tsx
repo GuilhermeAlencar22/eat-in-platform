@@ -1,13 +1,14 @@
 'use client'
 
 import { useState } from 'react'
-import { X, CreditCard, Smartphone, Banknote, Users } from 'lucide-react'
+import { X, CreditCard, Smartphone, Banknote, Users, Percent } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import type { Order, PaymentMethod } from '@eatin/shared'
 import { formatCurrency } from '@/lib/utils'
 import { Button } from '../ui/Button'
 import { api } from '@/lib/api'
 import toast from 'react-hot-toast'
+import { cn } from '@/lib/utils'
 
 interface PaymentModalProps {
   order: Order
@@ -23,19 +24,41 @@ const PAYMENT_METHODS = [
   { id: 'CASH', label: 'Dinheiro', icon: Banknote, color: 'text-gray-600 bg-gray-100' },
 ] as const
 
-interface SplitPerson {
-  name: string
-  amount: number
-}
+const TIP_OPTIONS = [
+  { label: 'Sem gorjeta', value: 0 },
+  { label: '5%', value: 5 },
+  { label: '10%', value: 10 },
+  { label: '15%', value: 15 },
+  { label: 'Outro', value: -1 },
+]
 
 export function PaymentModal({ order, open, onClose, onSuccess }: PaymentModalProps) {
   const [method, setMethod] = useState<PaymentMethod>('PIX')
   const [splitMode, setSplitMode] = useState(false)
   const [splitCount, setSplitCount] = useState(2)
   const [splitNames, setSplitNames] = useState<string[]>(['', ''])
+  const [tipPercent, setTipPercent] = useState(0)
+  const [customTip, setCustomTip] = useState('')
+  const [showCustomTip, setShowCustomTip] = useState(false)
   const [loading, setLoading] = useState(false)
 
-  const splitAmount = order.total / splitCount
+  const baseTotal = order.total
+  const tipAmount = showCustomTip
+    ? parseFloat(customTip || '0')
+    : parseFloat(((baseTotal * tipPercent) / 100).toFixed(2))
+  const grandTotal = baseTotal + (isNaN(tipAmount) ? 0 : tipAmount)
+  const splitAmount = grandTotal / splitCount
+
+  function handleTipSelect(value: number) {
+    if (value === -1) {
+      setShowCustomTip(true)
+      setTipPercent(0)
+    } else {
+      setShowCustomTip(false)
+      setTipPercent(value)
+      setCustomTip('')
+    }
+  }
 
   function handleSplitCountChange(count: number) {
     setSplitCount(count)
@@ -45,6 +68,7 @@ export function PaymentModal({ order, open, onClose, onSuccess }: PaymentModalPr
   async function handlePay() {
     setLoading(true)
     try {
+      const resolvedTip = isNaN(tipAmount) ? 0 : tipAmount
       const splits = splitMode
         ? splitNames.map((name, i) => ({
             name: name || `Pessoa ${i + 1}`,
@@ -52,7 +76,11 @@ export function PaymentModal({ order, open, onClose, onSuccess }: PaymentModalPr
           }))
         : undefined
 
-      await api.post(`/orders/${order.id}/payment`, { method, splits })
+      await api.post(`/orders/${order.id}/payment`, {
+        method,
+        splits,
+        tip: resolvedTip,
+      })
       toast.success('Pagamento realizado com sucesso!')
       onSuccess()
     } catch (err: any) {
@@ -90,22 +118,79 @@ export function PaymentModal({ order, open, onClose, onSuccess }: PaymentModalPr
             <div className="flex-1 overflow-y-auto px-5 space-y-5">
               {/* Total */}
               <div className="bg-gradient-to-br from-brand-500 to-brand-600 rounded-2xl p-5 text-white">
-                <p className="text-sm opacity-80">Total do pedido #{order.number}</p>
-                <p className="text-4xl font-bold mt-1">{formatCurrency(order.total)}</p>
+                <p className="text-sm opacity-80">Pedido #{order.number}</p>
+                <p className="text-4xl font-bold mt-1">{formatCurrency(grandTotal)}</p>
+                {tipAmount > 0 && (
+                  <div className="mt-2 flex items-center gap-3 text-xs opacity-80">
+                    <span>Consumo: {formatCurrency(baseTotal)}</span>
+                    <span>+</span>
+                    <span>Gorjeta: {formatCurrency(tipAmount)}</span>
+                  </div>
+                )}
+              </div>
+
+              {/* Tip section */}
+              <div>
+                <div className="flex items-center gap-2 mb-3">
+                  <Percent size={15} className="text-amber-500" />
+                  <p className="text-sm font-semibold text-gray-700">Gorjeta (opcional)</p>
+                </div>
+                <div className="flex gap-2 flex-wrap">
+                  {TIP_OPTIONS.map((opt) => {
+                    const isSelected = opt.value === -1
+                      ? showCustomTip
+                      : !showCustomTip && tipPercent === opt.value
+                    return (
+                      <button
+                        key={opt.label}
+                        onClick={() => handleTipSelect(opt.value)}
+                        className={cn(
+                          'px-3.5 py-2 rounded-xl text-xs font-semibold border-2 transition-all',
+                          isSelected
+                            ? 'border-amber-400 bg-amber-50 text-amber-700'
+                            : 'border-gray-100 bg-white text-gray-600 hover:border-gray-200'
+                        )}
+                      >
+                        {opt.label}
+                      </button>
+                    )
+                  })}
+                </div>
+                {showCustomTip && (
+                  <motion.div
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: 'auto' }}
+                    className="mt-3"
+                  >
+                    <div className="relative">
+                      <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 text-sm font-semibold">R$</span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={customTip}
+                        onChange={(e) => setCustomTip(e.target.value)}
+                        placeholder="0,00"
+                        className="w-full border-2 border-amber-200 rounded-xl pl-10 pr-4 py-2.5 text-sm focus:outline-none focus:border-amber-400 transition-all"
+                      />
+                    </div>
+                  </motion.div>
+                )}
               </div>
 
               {/* Split option */}
               <button
                 onClick={() => setSplitMode(!splitMode)}
-                className={`w-full flex items-center gap-3 p-4 rounded-2xl border-2 transition-all ${
+                className={cn(
+                  'w-full flex items-center gap-3 p-4 rounded-2xl border-2 transition-all',
                   splitMode ? 'border-brand-400 bg-brand-50' : 'border-gray-100 bg-gray-50'
-                }`}
+                )}
               >
-                <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${splitMode ? 'bg-brand-100' : 'bg-white'}`}>
+                <div className={cn('w-10 h-10 rounded-xl flex items-center justify-center', splitMode ? 'bg-brand-100' : 'bg-white')}>
                   <Users size={18} className={splitMode ? 'text-brand-600' : 'text-gray-500'} />
                 </div>
                 <div className="text-left">
-                  <p className={`font-semibold text-sm ${splitMode ? 'text-brand-700' : 'text-gray-700'}`}>
+                  <p className={cn('font-semibold text-sm', splitMode ? 'text-brand-700' : 'text-gray-700')}>
                     Dividir conta
                   </p>
                   <p className="text-xs text-gray-400">Divida com amigos facilmente</p>
@@ -125,9 +210,10 @@ export function PaymentModal({ order, open, onClose, onSuccess }: PaymentModalPr
                         <button
                           key={n}
                           onClick={() => handleSplitCountChange(n)}
-                          className={`w-8 h-8 rounded-lg text-sm font-semibold transition-all ${
+                          className={cn(
+                            'w-8 h-8 rounded-lg text-sm font-semibold transition-all',
                             splitCount === n ? 'bg-brand-500 text-white shadow-sm' : 'text-gray-600'
-                          }`}
+                          )}
                         >
                           {n}
                         </button>
@@ -137,7 +223,7 @@ export function PaymentModal({ order, open, onClose, onSuccess }: PaymentModalPr
 
                   <div className="bg-brand-50 rounded-xl p-3 text-center">
                     <p className="text-2xl font-bold text-brand-600">{formatCurrency(splitAmount)}</p>
-                    <p className="text-xs text-brand-500 mt-0.5">por pessoa</p>
+                    <p className="text-xs text-brand-500 mt-0.5">por pessoa (incl. gorjeta)</p>
                   </div>
 
                   <div className="space-y-2">
@@ -169,14 +255,15 @@ export function PaymentModal({ order, open, onClose, onSuccess }: PaymentModalPr
                       <button
                         key={m.id}
                         onClick={() => setMethod(m.id as PaymentMethod)}
-                        className={`flex items-center gap-2.5 p-3.5 rounded-2xl border-2 transition-all ${
+                        className={cn(
+                          'flex items-center gap-2.5 p-3.5 rounded-2xl border-2 transition-all',
                           selected ? 'border-brand-400 bg-brand-50' : 'border-gray-100 bg-white hover:border-gray-200'
-                        }`}
+                        )}
                       >
-                        <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${selected ? 'bg-brand-100' : m.color}`}>
+                        <div className={cn('w-9 h-9 rounded-xl flex items-center justify-center', selected ? 'bg-brand-100' : m.color)}>
                           <Icon size={16} className={selected ? 'text-brand-600' : ''} />
                         </div>
-                        <span className={`text-xs font-semibold leading-tight ${selected ? 'text-brand-700' : 'text-gray-600'}`}>
+                        <span className={cn('text-xs font-semibold leading-tight', selected ? 'text-brand-700' : 'text-gray-600')}>
                           {m.label}
                         </span>
                       </button>
@@ -186,9 +273,15 @@ export function PaymentModal({ order, open, onClose, onSuccess }: PaymentModalPr
               </div>
             </div>
 
-            <div className="p-5 pt-4 flex-shrink-0">
+            <div className="p-5 pt-4 flex-shrink-0 border-t border-gray-100">
+              {tipAmount > 0 && (
+                <div className="flex items-center justify-between text-xs text-gray-500 mb-3">
+                  <span>Total com gorjeta</span>
+                  <span className="font-bold text-gray-800">{formatCurrency(grandTotal)}</span>
+                </div>
+              )}
               <Button onClick={handlePay} loading={loading} className="w-full" size="lg">
-                Pagar {formatCurrency(order.total)}
+                Pagar {formatCurrency(grandTotal)}
               </Button>
             </div>
           </motion.div>

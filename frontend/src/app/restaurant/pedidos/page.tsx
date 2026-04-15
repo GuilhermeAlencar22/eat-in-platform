@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState, useCallback } from 'react'
-import { Search, Filter, RefreshCw, X, ChevronDown, Clock, Receipt } from 'lucide-react'
+import { Search, RefreshCw, X, ChevronDown, Clock, Receipt, BellRing } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { api } from '@/lib/api'
 import { connectSocket } from '@/lib/socket'
@@ -13,6 +13,14 @@ import { OrderStatusBadge } from '@/components/customer/OrderStatusBadge'
 import { formatCurrency, formatTime, minutesSince } from '@/lib/utils'
 import { cn } from '@/lib/utils'
 import toast from 'react-hot-toast'
+
+interface WaiterCall {
+  callId: string
+  orderId: string
+  orderNumber: number
+  tableNumber: number | null
+  status: 'PENDING' | 'ATTENDING' | 'DONE'
+}
 
 const STATUS_FILTERS: { value: OrderStatus | 'ALL'; label: string }[] = [
   { value: 'ALL', label: 'Todos' },
@@ -30,6 +38,7 @@ export default function OrdersPage() {
   const [search, setSearch] = useState('')
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [updatingId, setUpdatingId] = useState<string | null>(null)
+  const [waiterCalls, setWaiterCalls] = useState<WaiterCall[]>([])
   const { user } = useAuthStore()
 
   const fetchOrders = useCallback(async () => {
@@ -65,11 +74,34 @@ export default function OrdersPage() {
       )
     })
 
+    socket.on(SOCKET_EVENTS.CALL_WAITER, (call: WaiterCall) => {
+      toast(`🔔 Mesa ${call.tableNumber} chamando garçom! (Pedido #${call.orderNumber})`, { duration: 6000 })
+      setWaiterCalls((prev) => {
+        const exists = prev.find((c) => c.callId === call.callId)
+        if (exists) return prev.map((c) => c.callId === call.callId ? call : c)
+        return [call, ...prev]
+      })
+    })
+
     return () => {
       socket.off(SOCKET_EVENTS.ORDER_NEW)
       socket.off(SOCKET_EVENTS.ORDER_STATUS_UPDATED)
+      socket.off(SOCKET_EVENTS.CALL_WAITER)
     }
   }, [fetchOrders, user?.restaurant.id])
+
+  async function updateWaiterCall(orderId: string, callId: string, status: WaiterCall['status']) {
+    try {
+      await api.patch(`/orders/${orderId}/call-waiter/${callId}`, { status })
+      setWaiterCalls((prev) =>
+        status === 'DONE'
+          ? prev.filter((c) => c.callId !== callId)
+          : prev.map((c) => c.callId === callId ? { ...c, status } : c)
+      )
+    } catch {
+      toast.error('Erro ao atualizar chamado')
+    }
+  }
 
   async function updateStatus(orderId: string, status: OrderStatus) {
     setUpdatingId(orderId)
@@ -97,15 +129,15 @@ export default function OrdersPage() {
     <RestaurantLayout>
       <div className="flex flex-col h-full bg-gray-50">
         {/* Header */}
-        <div className="px-6 py-5 border-b border-gray-100 flex-shrink-0">
+        <div className="px-6 py-5 border-b border-gray-100 bg-white flex-shrink-0">
           <div className="flex items-center justify-between mb-4">
             <div>
-              <h1 className="text-lg font-bold text-white">Pedidos</h1>
+              <h1 className="text-lg font-bold text-gray-900">Pedidos</h1>
               <p className="text-sm text-gray-500">{filtered.length} resultado(s)</p>
             </div>
             <button
               onClick={fetchOrders}
-              className="w-9 h-9 bg-white/[0.05] rounded-xl flex items-center justify-center text-gray-400 hover:text-white hover:bg-white/10 transition-all"
+              className="w-9 h-9 bg-gray-100 rounded-xl flex items-center justify-center text-gray-500 hover:text-gray-900 hover:bg-gray-200 transition-all"
             >
               <RefreshCw size={16} />
             </button>
@@ -113,15 +145,15 @@ export default function OrdersPage() {
 
           {/* Search */}
           <div className="relative mb-3">
-            <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-500" />
+            <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Buscar por nº, mesa ou cliente..."
-              className="w-full bg-white/[0.05] border border-white/[0.08] text-white placeholder-gray-600 rounded-xl pl-10 pr-4 py-2.5 text-sm focus:outline-none focus:ring-1 focus:ring-brand-500 transition-all"
+              className="w-full bg-gray-50 border border-gray-200 text-gray-900 placeholder-gray-400 rounded-xl pl-10 pr-4 py-2.5 text-sm focus:outline-none focus:ring-1 focus:ring-brand-500 transition-all"
             />
             {search && (
-              <button onClick={() => setSearch('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-white">
+              <button onClick={() => setSearch('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700">
                 <X size={14} />
               </button>
             )}
@@ -137,7 +169,7 @@ export default function OrdersPage() {
                   'flex-shrink-0 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all',
                   statusFilter === f.value
                     ? 'bg-brand-500 text-white'
-                    : 'bg-white/[0.05] text-gray-400 hover:text-white hover:bg-white/10'
+                    : 'bg-gray-100 text-gray-600 hover:text-gray-900 hover:bg-gray-200'
                 )}
               >
                 {f.label}
@@ -145,6 +177,45 @@ export default function OrdersPage() {
             ))}
           </div>
         </div>
+
+        {/* Waiter calls banner */}
+        <AnimatePresence>
+          {waiterCalls.length > 0 && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              className="border-b border-amber-100 bg-amber-50 px-4 py-3 space-y-2 flex-shrink-0"
+            >
+              <p className="text-xs font-bold text-amber-700 flex items-center gap-1.5">
+                <BellRing size={13} /> Chamados de garçom
+              </p>
+              {waiterCalls.map((call) => (
+                <div key={call.callId} className="flex items-center justify-between bg-white border border-amber-100 rounded-xl px-3 py-2">
+                  <span className="text-sm font-semibold text-gray-800">
+                    Mesa {call.tableNumber} <span className="text-gray-400 font-normal text-xs">• #{call.orderNumber}</span>
+                  </span>
+                  <div className="flex gap-1.5">
+                    {call.status === 'PENDING' && (
+                      <button
+                        onClick={() => updateWaiterCall(call.orderId, call.callId, 'ATTENDING')}
+                        className="text-xs px-2.5 py-1 bg-blue-500 text-white rounded-lg font-semibold"
+                      >
+                        Atender
+                      </button>
+                    )}
+                    <button
+                      onClick={() => updateWaiterCall(call.orderId, call.callId, 'DONE')}
+                      className="text-xs px-2.5 py-1 bg-gray-100 text-gray-600 rounded-lg font-semibold hover:bg-gray-200"
+                    >
+                      {call.status === 'ATTENDING' ? 'Finalizar' : 'Dispensar'}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Orders list */}
         <div className="flex-1 overflow-y-auto p-4 space-y-2">
@@ -217,21 +288,21 @@ function OrderRow({
       exit={{ opacity: 0, height: 0 }}
       className={cn(
         'bg-white border rounded-2xl overflow-hidden transition-all',
-        isActive ? 'border-white/[0.08]' : 'border-white/[0.04]'
+        isActive ? 'border-brand-200 shadow-sm' : 'border-gray-200'
       )}
     >
       {/* Row header — always visible */}
       <button
         onClick={onToggle}
-        className="w-full flex items-center gap-3 p-4 text-left hover:bg-white/[0.02] transition-colors"
+        className="w-full flex items-center gap-3 p-4 text-left hover:bg-gray-50 transition-colors"
       >
         {/* Order number + urgency */}
         <div className="flex-shrink-0 w-12 text-center">
-          <p className="text-white font-extrabold text-base leading-none">#{order.number}</p>
+          <p className="text-gray-900 font-extrabold text-base leading-none">#{order.number}</p>
           {isActive && (
             <p className={cn(
               'text-[10px] font-semibold mt-0.5',
-              elapsed >= 20 ? 'text-red-400' : elapsed >= 10 ? 'text-amber-400' : 'text-gray-500'
+              elapsed >= 20 ? 'text-red-500' : elapsed >= 10 ? 'text-amber-500' : 'text-gray-400'
             )}>
               {elapsed}min
             </p>
@@ -240,9 +311,17 @@ function OrderRow({
 
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-white font-semibold text-sm">Mesa {order.table?.number}</span>
+            {order.orderType === 'DELIVERY' ? (
+              <span className="inline-flex items-center gap-1 bg-blue-100 text-blue-700 text-xs font-bold px-2 py-0.5 rounded-full">
+                Delivery
+              </span>
+            ) : (
+              <span className="text-gray-900 font-semibold text-sm">
+                Mesa {order.table?.number ?? '—'}
+              </span>
+            )}
             {order.customerName && (
-              <span className="text-gray-400 text-xs">• {order.customerName}</span>
+              <span className="text-gray-500 text-xs">• {order.customerName}</span>
             )}
           </div>
           <p className="text-gray-500 text-xs mt-0.5">
@@ -252,6 +331,16 @@ function OrderRow({
 
         <div className="flex items-center gap-2 flex-shrink-0">
           <OrderStatusBadge status={order.status as OrderStatus} />
+          {(() => {
+            const ps = (order as any).paymentStatus as string | undefined
+            if (ps === 'PAID') return (
+              <span className="text-[10px] font-bold bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full">Pago</span>
+            )
+            if (ps === 'PARTIALLY_PAID') return (
+              <span className="text-[10px] font-bold bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full">Parcial</span>
+            )
+            return null
+          })()}
           <ChevronDown
             size={16}
             className={cn('text-gray-500 transition-transform', expanded && 'rotate-180')}
@@ -274,16 +363,16 @@ function OrderRow({
               <div className="space-y-2">
                 {order.items.map((item) => (
                   <div key={item.id} className="flex items-start gap-3">
-                    <span className="w-6 h-6 bg-white/10 rounded-lg text-xs font-bold text-white flex items-center justify-center flex-shrink-0">
+                    <span className="w-6 h-6 bg-gray-100 rounded-lg text-xs font-bold text-gray-700 flex items-center justify-center flex-shrink-0">
                       {item.quantity}
                     </span>
                     <div className="flex-1">
-                      <p className="text-white text-sm font-medium">{item.menuItem?.name}</p>
+                      <p className="text-gray-900 text-sm font-medium">{item.menuItem?.name}</p>
                       {item.notes && (
                         <p className="text-gray-500 text-xs mt-0.5">⚠ {item.notes}</p>
                       )}
                     </div>
-                    <p className="text-gray-400 text-sm flex-shrink-0">
+                    <p className="text-gray-600 text-sm flex-shrink-0">
                       {formatCurrency(item.price * item.quantity)}
                     </p>
                   </div>
@@ -297,12 +386,28 @@ function OrderRow({
               )}
 
               {/* Payment info */}
-              {order.payment && (
-                <div className="bg-emerald-500/10 border border-emerald-500/20 rounded-xl px-3 py-2 flex items-center justify-between">
-                  <p className="text-emerald-400 text-xs font-medium">Pagamento confirmado</p>
-                  <p className="text-emerald-400 text-xs font-bold">{formatCurrency(order.payment.amount)}</p>
-                </div>
-              )}
+              {(() => {
+                const ps = (order as any).paymentStatus as string | undefined
+                if (!ps || ps === 'AWAITING_PAYMENT') return null
+                const isPaid = ps === 'PAID'
+                const isPartial = ps === 'PARTIALLY_PAID'
+                return (
+                  <div className={cn(
+                    'rounded-xl px-3 py-2 flex items-center justify-between',
+                    isPaid ? 'bg-emerald-500/10 border border-emerald-500/20' : 'bg-amber-500/10 border border-amber-500/20'
+                  )}>
+                    <p className={cn('text-xs font-medium', isPaid ? 'text-emerald-400' : 'text-amber-400')}>
+                      {isPaid ? 'Pago' : 'Parcialmente pago'}
+                    </p>
+                    {order.payment && (
+                      <p className={cn('text-xs font-bold', isPaid ? 'text-emerald-400' : 'text-amber-400')}>
+                        {formatCurrency(order.payment.amount)}
+                        {isPartial && ` / ${formatCurrency(order.total)}`}
+                      </p>
+                    )}
+                  </div>
+                )
+              })()}
 
               {/* Actions */}
               {transitions.length > 0 && (

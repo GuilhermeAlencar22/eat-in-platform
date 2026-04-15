@@ -17,6 +17,7 @@ const createOrderSchema = z.object({
   customerName: z.string().optional(),
   notes: z.string().optional(),
   useCashback: z.boolean().optional().default(false),
+  tip: z.number().min(0).optional().default(0),
   items: z.array(
     z.object({
       menuItemId: z.string(),
@@ -28,6 +29,7 @@ const createOrderSchema = z.object({
 
 const createPaymentSchema = z.object({
   method: z.enum(['CREDIT_CARD', 'DEBIT_CARD', 'PIX', 'CASH']),
+  tip: z.number().min(0).optional().default(0),
   splits: z.array(
     z.object({
       name: z.string(),
@@ -124,7 +126,8 @@ router.post('/', async (req, res, next) => {
         // deduct used cashback from customer
       }
     }
-    const total = Math.max(0, subtotal - cashbackUsed)
+    const tip = parseFloat((data.tip ?? 0).toFixed(2))
+    const total = parseFloat(Math.max(0, subtotal - cashbackUsed + tip).toFixed(2))
 
     // Get next order number
     const todayStart = new Date()
@@ -147,8 +150,10 @@ router.post('/', async (req, res, next) => {
         ...(resolvedCustomerName ? { customerName: resolvedCustomerName } : {}),
         notes: data.notes ?? null,
         total,
+        tip,
         cashbackUsed,
         status: 'PENDING',
+        paymentStatus: 'AWAITING_PAYMENT',
         items: {
           create: data.items.map((item) => ({
             menuItemId: item.menuItemId,
@@ -173,6 +178,57 @@ router.post('/', async (req, res, next) => {
     io.to(`kitchen:${data.restaurantId}`).emit(SOCKET_EVENTS.ORDER_NEW, order)
 
     return res.status(201).json(order)
+  } catch (err) { next(err) }
+})
+
+// Public - get active order by tableId or customerId (comanda recovery)
+router.get('/active', async (req, res, next) => {
+  try {
+    const { tableId, customerId } = req.query as { tableId?: string; customerId?: string }
+
+    if (!tableId && !customerId) {
+      return res.status(400).json({ error: 'tableId ou customerId é obrigatório' })
+    }
+
+    // Also check customer token if no customerId provided
+    let resolvedCustomerId = customerId
+    if (!resolvedCustomerId) {
+      const authHeader = req.headers.authorization
+      if (authHeader?.startsWith('Bearer ')) {
+        try {
+          const payload = verifyCustomerToken(authHeader.slice(7))
+          resolvedCustomerId = payload.customerId
+        } catch { /* ignore */ }
+      }
+    }
+
+    const where: Record<string, unknown> = {
+      status: { in: ['PENDING', 'PREPARING', 'READY'] },
+      payment: { is: null },
+    }
+
+    if (tableId) {
+      where.tableId = tableId
+    } else if (resolvedCustomerId) {
+      where.customerId = resolvedCustomerId
+      where.orderType = 'TABLE'
+    }
+
+    const order = await prisma.order.findFirst({
+      where: where as Parameters<typeof prisma.order.findFirst>[0]['where'],
+      orderBy: { createdAt: 'desc' },
+      include: {
+        items: { include: { menuItem: true } },
+        table: true,
+        payment: { include: { splits: true } },
+      },
+    })
+
+    if (!order) {
+      return res.status(404).json({ error: 'Nenhuma comanda ativa encontrada' })
+    }
+
+    return res.json(order)
   } catch (err) { next(err) }
 })
 
@@ -323,11 +379,33 @@ router.post('/:orderId/payment', async (req, res, next) => {
       return res.status(400).json({ error: 'Pedido já possui pagamento' })
     }
 
+    // Apply tip to order total if provided at payment time
+    const tip = parseFloat((data.tip ?? 0).toFixed(2))
+    const orderTotalWithTip = tip > 0
+      ? parseFloat((order.total + tip).toFixed(2))
+      : order.total
+
+    // Persist tip on order if provided
+    if (tip > 0) {
+      await prisma.order.update({
+        where: { id: order.id },
+        data: { tip, total: orderTotalWithTip },
+      })
+    }
+
+    // Determine how much is being paid now
+    const amountPaid = data.splits
+      ? data.splits.reduce((s, sp) => s + sp.amount, 0)
+      : orderTotalWithTip
+
+    const isFullyPaid = parseFloat(amountPaid.toFixed(2)) >= orderTotalWithTip
+    const paymentStatus = isFullyPaid ? 'PAID' : 'PARTIALLY_PAID'
+
     const payment = await prisma.payment.create({
       data: {
         orderId: order.id,
         method: data.method,
-        amount: order.total,
+        amount: amountPaid,
         status: 'COMPLETED',
         splits: data.splits
           ? {
@@ -342,11 +420,17 @@ router.post('/:orderId/payment', async (req, res, next) => {
       include: { splits: true },
     })
 
-    // Calculate and credit cashback to customer
-    const cashbackEarned = parseFloat((order.total * CASHBACK_RATE).toFixed(2))
+    // Calculate and credit cashback to customer (only when fully paid)
+    const cashbackEarned = isFullyPaid
+      ? parseFloat((orderTotalWithTip * CASHBACK_RATE).toFixed(2))
+      : 0
+
     await prisma.order.update({
       where: { id: order.id },
-      data: { status: 'DELIVERED', cashbackEarned },
+      data: {
+        paymentStatus,
+        ...(isFullyPaid ? { status: 'DELIVERED', cashbackEarned } : {}),
+      },
     })
 
     if (order.customerId && cashbackEarned > 0) {

@@ -8,6 +8,7 @@ import { apiClient } from '@/lib/apiClient'
 import { useCustomerAuth } from '@/store/customerAuth'
 import { PageLoader } from '@/components/ui/Spinner'
 import { cn } from '@/lib/utils'
+import { imgUrl } from '@/lib/api'
 
 interface Restaurant {
   id: string
@@ -112,8 +113,8 @@ export default function ClientDashboardPage() {
               >
                 {/* Cover */}
                 <div className="relative h-36 bg-gray-100">
-                  {r.coverImage ? (
-                    <Image src={r.coverImage} alt={r.name} fill className="object-cover" sizes="(max-width: 640px) 100vw, 640px" />
+                  {imgUrl(r.coverImage) ? (
+                    <Image src={imgUrl(r.coverImage)!} alt={r.name} fill className="object-cover" sizes="(max-width: 640px) 100vw, 640px" />
                   ) : (
                     <div className="absolute inset-0 flex items-center justify-center">
                       <Utensils size={32} className="text-gray-300" />
@@ -126,9 +127,9 @@ export default function ClientDashboardPage() {
                   )}>
                     {r.isOpen ? 'Aberto' : 'Fechado'}
                   </span>
-                  {r.logo && (
+                  {imgUrl(r.logo) && (
                     <div className="absolute bottom-3 left-3 w-10 h-10 rounded-xl overflow-hidden border-2 border-white shadow bg-white">
-                      <Image src={r.logo} alt="logo" fill className="object-cover" sizes="40px" />
+                      <Image src={imgUrl(r.logo)!} alt="logo" fill className="object-cover" sizes="40px" />
                     </div>
                   )}
                 </div>

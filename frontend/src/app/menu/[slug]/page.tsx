@@ -5,6 +5,7 @@ import Image from 'next/image'
 import { ShoppingBag, MapPin, Clock, Megaphone, Tag, User, Coins } from 'lucide-react'
 import { motion } from 'framer-motion'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { api, imgUrl } from '@/lib/api'
 import { useCartStore } from '@/store/cart'
 import { useCustomerAuth } from '@/store/customerAuth'
@@ -64,6 +65,7 @@ export default function MenuPage({ params, searchParams }: MenuPageProps) {
   const cartTotal = useCartStore((s) => s.total())
   const setContext = useCartStore((s) => s.setContext)
   const { customer, isAuthenticated } = useCustomerAuth()
+  const router = useRouter()
 
   useEffect(() => {
     api.get(`/menu/${params.slug}`).then(({ data }) => {
@@ -75,11 +77,40 @@ export default function MenuPage({ params, searchParams }: MenuPageProps) {
         api.get(`/menu/${params.slug}/table/${searchParams.table}`)
           .then(({ data: tableData }) => {
             setContext(tableData.restaurant.id, tableData.id)
+
+            // Try to recover active comanda for this table
+            const tableId = tableData.id
+            const savedOrderId = localStorage.getItem(`eatin:active-order:${tableId}`)
+
+            // First try by saved orderId (fastest)
+            const tryRecover = savedOrderId
+              ? api.get(`/orders/${savedOrderId}`).then(({ data: order }) => {
+                  const inactive = ['DELIVERED', 'CANCELLED']
+                  const isPaid = !!order.payment
+                  if (!inactive.includes(order.status) && !isPaid) return order
+                  return null
+                }).catch(() => null)
+              : Promise.resolve(null)
+
+            tryRecover.then((order) => {
+              if (order) {
+                router.replace(`/menu/${params.slug}/pedido/${order.id}`)
+                return
+              }
+              // Fallback: query backend for active order by tableId
+              api.get(`/orders/active?tableId=${tableId}`)
+                .then(({ data: activeOrder }) => {
+                  // Save recovered orderId for future tab closures
+                  localStorage.setItem(`eatin:active-order:${tableId}`, activeOrder.id)
+                  router.replace(`/menu/${params.slug}/pedido/${activeOrder.id}`)
+                })
+                .catch(() => { /* no active order — stay on menu */ })
+            })
           })
           .catch(() => { /* ignore — user can still browse menu */ })
       }
     }).finally(() => setLoading(false))
-  }, [params.slug, searchParams.table, setContext])
+  }, [params.slug, searchParams.table, setContext, router])
 
   function scrollToCategory(id: string) {
     setActiveCategory(id)

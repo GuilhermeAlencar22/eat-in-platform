@@ -13,7 +13,7 @@ router.get('/stats', requireAuth, async (req, res, next) => {
     const todayEnd = new Date()
     todayEnd.setHours(23, 59, 59, 999)
 
-    const [todayOrders, activeOrders, totalTables, occupiedTables] = await Promise.all([
+    const [todayOrders, paidOrders, activeOrders, totalTables, occupiedTables] = await Promise.all([
       prisma.order.findMany({
         where: {
           restaurantId,
@@ -21,6 +21,14 @@ router.get('/stats', requireAuth, async (req, res, next) => {
           status: { not: 'CANCELLED' },
         },
         include: { items: { include: { menuItem: true } } },
+      }),
+      prisma.order.findMany({
+        where: {
+          restaurantId,
+          createdAt: { gte: todayStart, lte: todayEnd },
+          paymentStatus: 'PAID',
+        },
+        select: { total: true, tip: true },
       }),
       prisma.order.count({
         where: {
@@ -42,13 +50,13 @@ router.get('/stats', requireAuth, async (req, res, next) => {
       }),
     ])
 
-    const todayRevenue = todayOrders.reduce((sum, o) => sum + o.total, 0)
-    const averageTicket = todayOrders.length > 0 ? todayRevenue / todayOrders.length : 0
+    const todayRevenue = paidOrders.reduce((sum, o) => sum + o.total, 0)
+    const averageTicket = paidOrders.length > 0 ? todayRevenue / paidOrders.length : 0
 
-    // Revenue by hour
+    // Revenue by hour (only PAID orders)
     const revenueByHour = Array.from({ length: 24 }, (_, hour) => {
       const hourOrders = todayOrders.filter(
-        (o) => new Date(o.createdAt).getHours() === hour
+        (o) => o.paymentStatus === 'PAID' && new Date(o.createdAt).getHours() === hour
       )
       return {
         hour,

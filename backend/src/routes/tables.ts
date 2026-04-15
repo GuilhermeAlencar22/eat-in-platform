@@ -5,6 +5,26 @@ import { requireAuth } from '../middleware/auth'
 
 const router = Router()
 
+// Public: resolve table by restaurantId + tableNumber (for dev simulation)
+router.get('/resolve', async (req, res, next) => {
+  try {
+    const { restaurantId, tableNumber } = req.query as { restaurantId?: string; tableNumber?: string }
+    if (!restaurantId || !tableNumber) {
+      return res.status(400).json({ error: 'restaurantId e tableNumber são obrigatórios' })
+    }
+    const table = await prisma.table.findFirst({
+      where: {
+        restaurantId,
+        number: parseInt(tableNumber, 10),
+        isActive: true,
+      },
+      include: { restaurant: { select: { slug: true } } },
+    })
+    if (!table) return res.status(404).json({ error: 'Mesa não encontrada' })
+    return res.json({ tableId: table.id, slug: table.restaurant.slug })
+  } catch (err) { next(err) }
+})
+
 // List tables with active order info
 router.get('/', requireAuth, async (req, res, next) => {
   try {

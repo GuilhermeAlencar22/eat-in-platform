@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
-import { Settings, Download, X, Wifi, WifiOff, Minus, Plus } from 'lucide-react'
+import { Settings, Download, X, Wifi, WifiOff, Minus, Plus, Copy, Check, ExternalLink } from 'lucide-react'
 import { api } from '@/lib/api'
 import { useAuthStore } from '@/store/auth'
 import { RestaurantLayout } from '@/components/restaurant/RestaurantLayout'
@@ -27,6 +27,7 @@ export default function MesasPage() {
   const [targetCount, setTargetCount] = useState(0)
   const [saving, setSaving] = useState(false)
   const [qrTable, setQrTable] = useState<Table | null>(null)
+  const [copied, setCopied] = useState(false)
   const qrRef = useRef<HTMLDivElement>(null)
   const { user } = useAuthStore()
 
@@ -54,6 +55,17 @@ export default function MesasPage() {
     } finally {
       setSaving(false)
     }
+  }
+
+  function tableUrl(table: Table) {
+    return `${FRONTEND_URL}/menu/${user?.restaurant.slug}/mesa/${table.id}`
+  }
+
+  function copyLink(table: Table) {
+    navigator.clipboard.writeText(tableUrl(table))
+    setCopied(true)
+    toast.success('Link copiado!')
+    setTimeout(() => setCopied(false), 2000)
   }
 
   function downloadQR(table: Table) {
@@ -120,41 +132,78 @@ export default function MesasPage() {
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {activeTables.map((table) => {
                 const busy = (table.orders?.length ?? 0) > 0
+                const url = tableUrl(table)
                 return (
-                  <button
+                  <div
                     key={table.id}
-                    onClick={() => setQrTable(table)}
                     className={cn(
-                      'flex flex-col items-center gap-2 p-4 rounded-2xl border-2 transition-all hover:scale-105 active:scale-100',
-                      busy
-                        ? 'border-amber-300 bg-amber-50'
-                        : 'border-gray-100 bg-white hover:border-gray-200'
+                      'bg-white rounded-2xl border-2 p-4 flex flex-col gap-3',
+                      busy ? 'border-amber-200' : 'border-gray-100'
                     )}
                   >
-                    {/* Circle */}
-                    <div className={cn(
-                      'w-12 h-12 rounded-full flex items-center justify-center text-lg font-extrabold',
-                      busy ? 'bg-amber-400 text-white' : 'bg-gray-100 text-gray-700'
-                    )}>
-                      {table.number}
-                    </div>
-                    {/* Status */}
-                    <div className="flex items-center gap-1">
-                      {busy
-                        ? <Wifi size={11} className="text-amber-500" />
-                        : <WifiOff size={11} className="text-gray-300" />
-                      }
-                      <span className={cn(
-                        'text-[11px] font-semibold',
-                        busy ? 'text-amber-600' : 'text-gray-400'
+                    {/* Table info */}
+                    <div className="flex items-center gap-3">
+                      <div className={cn(
+                        'w-12 h-12 rounded-xl flex items-center justify-center text-lg font-extrabold flex-shrink-0',
+                        busy ? 'bg-amber-400 text-white' : 'bg-gray-100 text-gray-700'
                       )}>
-                        {busy ? 'Ocupada' : 'Livre'}
-                      </span>
+                        {table.number}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="font-bold text-gray-900 text-sm truncate">
+                          {table.label ?? `Mesa ${table.number}`}
+                        </p>
+                        <div className="flex items-center gap-1.5 mt-0.5">
+                          {busy
+                            ? <Wifi size={11} className="text-amber-500" />
+                            : <WifiOff size={11} className="text-gray-300" />
+                          }
+                          <span className={cn('text-xs font-medium', busy ? 'text-amber-600' : 'text-gray-400')}>
+                            {busy ? 'Ocupada' : 'Livre'}
+                          </span>
+                          <span className="text-gray-200 text-xs">·</span>
+                          <span className="text-xs text-gray-400">{table.capacity} lugares</span>
+                        </div>
+                      </div>
                     </div>
-                  </button>
+
+                    {/* Link */}
+                    <div className="bg-gray-50 rounded-xl px-3 py-2 flex items-center gap-2">
+                      <span className="text-xs text-gray-500 truncate flex-1 font-mono">
+                        /menu/{user?.restaurant.slug}/mesa/{table.id.slice(0, 8)}...
+                      </span>
+                      <a
+                        href={url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="p-1 text-gray-400 hover:text-gray-700 transition-colors flex-shrink-0"
+                        title="Abrir link"
+                      >
+                        <ExternalLink size={13} />
+                      </a>
+                    </div>
+
+                    {/* Actions */}
+                    <div className="flex gap-2">
+                      <button
+                        onClick={() => copyLink(table)}
+                        className="flex-1 flex items-center justify-center gap-1.5 border border-gray-200 py-2 rounded-xl text-xs font-semibold text-gray-600 hover:bg-gray-50 transition-colors"
+                      >
+                        {copied ? <Check size={12} className="text-emerald-500" /> : <Copy size={12} />}
+                        Copiar link
+                      </button>
+                      <button
+                        onClick={() => setQrTable(table)}
+                        className="flex-1 flex items-center justify-center gap-1.5 bg-gray-900 text-white py-2 rounded-xl text-xs font-semibold hover:bg-gray-800 transition-colors"
+                      >
+                        <Download size={12} />
+                        QR Code
+                      </button>
+                    </div>
+                  </div>
                 )
               })}
             </div>
@@ -217,7 +266,7 @@ export default function MesasPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4" onClick={() => setQrTable(null)}>
           <div className="absolute inset-0 bg-black/30 backdrop-blur-sm" />
           <div className="relative bg-white rounded-2xl shadow-xl w-full max-w-xs p-6" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between mb-5">
+            <div className="flex items-center justify-between mb-4">
               <div>
                 <h2 className="font-bold text-gray-900">{qrTable.label ?? `Mesa ${qrTable.number}`}</h2>
                 <p className="text-xs text-gray-400 mt-0.5">{qrTable.capacity} lugares</p>
@@ -228,10 +277,10 @@ export default function MesasPage() {
             </div>
 
             {/* QR Code */}
-            <div ref={qrRef} className="flex justify-center mb-5">
+            <div ref={qrRef} className="flex justify-center mb-4">
               <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
                 <QRCodeSVG
-                  value={`${FRONTEND_URL}/menu/${user.restaurant.slug}/mesa/${qrTable.id}`}
+                  value={tableUrl(qrTable)}
                   size={200}
                   level="M"
                   includeMargin={false}
@@ -239,17 +288,30 @@ export default function MesasPage() {
               </div>
             </div>
 
-            <p className="text-center text-xs text-gray-400 mb-5 break-all">
-              /menu/{user.restaurant.slug}/mesa/{qrTable.id.slice(0, 8)}...
-            </p>
+            {/* Link completo */}
+            <div className="bg-gray-50 rounded-xl px-3 py-2.5 mb-4">
+              <p className="text-[10px] text-gray-400 font-medium mb-1 uppercase tracking-wide">Link da mesa</p>
+              <p className="text-xs text-gray-700 font-mono break-all leading-relaxed">
+                {tableUrl(qrTable)}
+              </p>
+            </div>
 
-            <button
-              onClick={() => downloadQR(qrTable)}
-              className="w-full flex items-center justify-center gap-2 bg-gray-900 text-white py-2.5 rounded-xl text-sm font-semibold hover:bg-gray-800 transition-colors"
-            >
-              <Download size={15} />
-              Baixar QR Code
-            </button>
+            <div className="flex gap-2">
+              <button
+                onClick={() => copyLink(qrTable)}
+                className="flex-1 flex items-center justify-center gap-1.5 border border-gray-200 py-2.5 rounded-xl text-sm font-semibold text-gray-600 hover:bg-gray-50 transition-colors"
+              >
+                {copied ? <Check size={14} className="text-emerald-500" /> : <Copy size={14} />}
+                Copiar
+              </button>
+              <button
+                onClick={() => downloadQR(qrTable)}
+                className="flex-1 flex items-center justify-center gap-1.5 bg-gray-900 text-white py-2.5 rounded-xl text-sm font-semibold hover:bg-gray-800 transition-colors"
+              >
+                <Download size={14} />
+                Baixar
+              </button>
+            </div>
           </div>
         </div>
       )}

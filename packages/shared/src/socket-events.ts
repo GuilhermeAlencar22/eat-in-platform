@@ -20,6 +20,10 @@ export const SOCKET_EVENTS = {
   TABLE_ORDER_UPDATE: 'table:order_update',
   TABLE_ORDER_READY: 'table:order_ready',
 
+  // Waiter call
+  CALL_WAITER: 'table:call_waiter',
+  WAITER_CALL_STATUS: 'table:waiter_call_status',
+
   // System
   ERROR: 'error',
 } as const

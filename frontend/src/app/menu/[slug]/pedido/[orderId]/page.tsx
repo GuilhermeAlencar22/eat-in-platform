@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback } from 'react'
 import Link from 'next/link'
-import { CheckCircle, Clock, ChefHat, Package, ArrowLeft, CreditCard } from 'lucide-react'
+import { CheckCircle, Clock, ChefHat, Package, ArrowLeft, CreditCard, BellRing, Loader2 } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { api } from '@/lib/api'
 import { connectSocket, disconnectSocket } from '@/lib/socket'
@@ -11,6 +11,7 @@ import type { Order, OrderStatus } from '@eatin/shared'
 import { formatCurrency, formatTime, minutesSince } from '@/lib/utils'
 import { OrderStatusBadge } from '@/components/customer/OrderStatusBadge'
 import { PaymentModal } from '@/components/customer/PaymentModal'
+import { ReviewModal } from '@/components/customer/ReviewModal'
 import { PageLoader } from '@/components/ui/Spinner'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
@@ -32,7 +33,23 @@ export default function OrderPage({ params }: OrderPageProps) {
   const [order, setOrder] = useState<Order | null>(null)
   const [loading, setLoading] = useState(true)
   const [paymentOpen, setPaymentOpen] = useState(false)
+  const [reviewOpen, setReviewOpen] = useState(false)
   const [justUpdated, setJustUpdated] = useState(false)
+  const [callingWaiter, setCallingWaiter] = useState(false)
+  const [waiterCallStatus, setWaiterCallStatus] = useState<'idle' | 'PENDING' | 'ATTENDING' | 'DONE'>('idle')
+
+  async function callWaiter() {
+    if (!order || waiterCallStatus === 'PENDING' || waiterCallStatus === 'ATTENDING') return
+    setCallingWaiter(true)
+    try {
+      await api.post(`/orders/${order.id}/call-waiter`)
+      setWaiterCallStatus('PENDING')
+    } catch {
+      // silently ignore
+    } finally {
+      setCallingWaiter(false)
+    }
+  }
 
   const fetchOrder = useCallback(async () => {
     try {
@@ -69,9 +86,17 @@ export default function OrderPage({ params }: OrderPageProps) {
       }
     })
 
+    socket.on(SOCKET_EVENTS.WAITER_CALL_STATUS, ({ orderId, status }) => {
+      if (orderId === params.orderId) {
+        setWaiterCallStatus(status)
+        if (status === 'DONE') setTimeout(() => setWaiterCallStatus('idle'), 4000)
+      }
+    })
+
     return () => {
       socket.off(SOCKET_EVENTS.TABLE_ORDER_UPDATE)
       socket.off(SOCKET_EVENTS.TABLE_ORDER_READY)
+      socket.off(SOCKET_EVENTS.WAITER_CALL_STATUS)
     }
   }, [fetchOrder, params.orderId, order?.tableId, order?.restaurantId])
 
@@ -100,8 +125,14 @@ export default function OrderPage({ params }: OrderPageProps) {
 
   const currentStepIndex = STATUS_STEPS.indexOf(order.status as OrderStatus)
   const isCancelled = order.status === 'CANCELLED'
-  const canPay = order.status === 'READY' && !order.payment
-  const isPaid = !!order.payment
+  const paymentStatus = (order as any).paymentStatus as string | undefined
+  const isPaid = paymentStatus === 'PAID'
+  const isPartiallyPaid = paymentStatus === 'PARTIALLY_PAID'
+  const canPay = paymentStatus !== 'PAID' && !isCancelled
+  const isDelivered = order.status === 'DELIVERED'
+  const tip = (order as any).tip as number | undefined
+  // Show review prompt when delivered + paid + not yet reviewed
+  const canReview = isDelivered && isPaid && !(order as any).review
 
   return (
     <div className="min-h-screen bg-gray-50 pb-10">
@@ -249,23 +280,62 @@ export default function OrderPage({ params }: OrderPageProps) {
           )}
         </div>
 
-        {/* Payment section */}
-        {!isPaid && !isCancelled && (
+        {/* Call waiter — only for table orders */}
+        {order.tableId && !isCancelled && (
           <div className="bg-white rounded-3xl p-5 shadow-sm border border-gray-100">
-            <div className="flex items-center gap-3">
+            <button
+              onClick={callWaiter}
+              disabled={callingWaiter || waiterCallStatus === 'PENDING' || waiterCallStatus === 'ATTENDING'}
+              className={cn(
+                'w-full flex items-center justify-center gap-2 py-3 rounded-2xl text-sm font-semibold transition-all',
+                waiterCallStatus === 'ATTENDING'
+                  ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                  : waiterCallStatus === 'DONE'
+                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                  : waiterCallStatus === 'PENDING'
+                  ? 'bg-amber-50 text-amber-600 border border-amber-200 opacity-70'
+                  : 'bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 active:scale-[0.98]'
+              )}
+            >
+              {callingWaiter ? (
+                <Loader2 size={16} className="animate-spin text-amber-600" />
+              ) : (
+                <BellRing size={16} className={
+                  waiterCallStatus === 'ATTENDING' ? 'text-blue-600' :
+                  waiterCallStatus === 'DONE' ? 'text-emerald-600' : 'text-amber-600'
+                } />
+              )}
+              {callingWaiter ? 'Chamando...' :
+               waiterCallStatus === 'PENDING' ? 'Aguardando garçom...' :
+               waiterCallStatus === 'ATTENDING' ? 'Garçom a caminho!' :
+               waiterCallStatus === 'DONE' ? 'Atendido!' :
+               'Chamar garçom'}
+            </button>
+          </div>
+        )}
+
+        {/* Payment section */}
+        {canPay && (
+          <div className="bg-white rounded-3xl p-5 shadow-sm border border-gray-100">
+            <div className="flex items-center gap-3 mb-4">
               <div className="w-10 h-10 bg-gray-100 rounded-2xl flex items-center justify-center">
-                <CreditCard size={18} className="text-gray-400" />
+                <CreditCard size={18} className="text-gray-500" />
               </div>
               <div className="flex-1">
-                <p className="font-semibold text-gray-800 text-sm">Pagamento pendente</p>
-                <p className="text-xs text-gray-400 mt-0.5">Disponível quando o pedido estiver pronto</p>
+                <p className="font-semibold text-gray-800 text-sm">
+                  {isPartiallyPaid ? 'Conta parcialmente paga' : 'Pagamento'}
+                </p>
+                <p className="text-xs text-gray-400 mt-0.5">Total: {formatCurrency(order.total)}</p>
+                {isPartiallyPaid && order.payment && (
+                  <p className="text-xs text-amber-600 font-medium mt-0.5">
+                    Pago: {formatCurrency(order.payment.amount)} • Restante: {formatCurrency(order.total - order.payment.amount)}
+                  </p>
+                )}
               </div>
             </div>
-            {canPay && (
-              <Button onClick={() => setPaymentOpen(true)} className="w-full mt-4" size="lg">
-                Pagar agora
-              </Button>
-            )}
+            <Button onClick={() => setPaymentOpen(true)} className="w-full" size="lg">
+              {isPartiallyPaid ? 'Completar pagamento' : 'Pagar agora'}
+            </Button>
           </div>
         )}
 
@@ -281,10 +351,27 @@ export default function OrderPage({ params }: OrderPageProps) {
                   {order.payment?.method === 'DEBIT_CARD' && 'Pago no cartão de débito'}
                   {order.payment?.method === 'CASH' && 'Pago em dinheiro'}
                   {' • '}{formatCurrency(order.payment?.amount ?? 0)}
+                  {tip != null && tip > 0 && ` (incl. gorjeta ${formatCurrency(tip)})`}
                 </p>
               </div>
             </div>
           </div>
+        )}
+
+        {/* Review prompt — only after delivery + payment */}
+        {canReview && (
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="bg-amber-50 border border-amber-100 rounded-3xl p-5 text-center"
+          >
+            <p className="text-2xl mb-1">⭐</p>
+            <p className="font-bold text-gray-800 text-sm mb-1">Como foi sua experiência?</p>
+            <p className="text-xs text-gray-500 mb-4">Sua avaliação ajuda outros clientes</p>
+            <Button onClick={() => setReviewOpen(true)} size="sm" className="w-full">
+              Avaliar agora
+            </Button>
+          </motion.div>
         )}
 
         <div className="text-center text-xs text-gray-400 pt-2">
@@ -299,6 +386,21 @@ export default function OrderPage({ params }: OrderPageProps) {
           onClose={() => setPaymentOpen(false)}
           onSuccess={() => {
             setPaymentOpen(false)
+            // Clear persisted active order since it's now paid
+            if (order.tableId) {
+              localStorage.removeItem(`eatin:active-order:${order.tableId}`)
+            }
+            fetchOrder()
+          }}
+        />
+      )}
+
+      {order && (
+        <ReviewModal
+          open={reviewOpen}
+          orderId={order.id}
+          onClose={() => {
+            setReviewOpen(false)
             fetchOrder()
           }}
         />

@@ -11,6 +11,7 @@ import {
   LayoutGrid,
   LogOut,
   Megaphone,
+  Store,
 } from 'lucide-react'
 import { useAuthStore } from '@/store/auth'
 import { cn } from '@/lib/utils'
@@ -22,6 +23,7 @@ const NAV_ITEMS = [
   { href: '/restaurant/cardapio', icon: BookOpen, label: 'Cardápio', roles: ['OWNER', 'MANAGER'] },
   { href: '/restaurant/mesas', icon: LayoutGrid, label: 'Mesas', roles: ['OWNER', 'MANAGER'] },
   { href: '/restaurant/eventos', icon: Megaphone, label: 'Eventos', roles: ['OWNER', 'MANAGER'] },
+  { href: '/restaurant/perfil', icon: Store, label: 'Perfil', roles: ['OWNER', 'MANAGER'] },
 ]
 
 export function RestaurantLayout({ children }: { children: React.ReactNode }) {

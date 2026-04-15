@@ -1,6 +1,12 @@
 import axios from 'axios'
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001'
+export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001'
+
+/** Resolve a stored image path (e.g. /uploads/uuid.jpg) to a full URL. */
+export function imgUrl(src?: string | null): string | null {
+  if (!src) return null
+  return src.startsWith('http') ? src : `${API_URL}${src}`
+}
 
 export const api = axios.create({
   baseURL: `${API_URL}/api`,
@@ -9,9 +15,12 @@ export const api = axios.create({
 
 api.interceptors.request.use((config) => {
   if (typeof window !== 'undefined') {
-    const token = localStorage.getItem('eatin:token')
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`
+    // Only inject staff token if no Authorization header was explicitly set
+    if (!config.headers.Authorization) {
+      const token = localStorage.getItem('eatin:token')
+      if (token) {
+        config.headers.Authorization = `Bearer ${token}`
+      }
     }
   }
   return config

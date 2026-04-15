@@ -18,6 +18,8 @@ import dashboardRouter from './routes/dashboard'
 import uploadRouter from './routes/upload'
 import eventRouter from './modules/events/event.router'
 import customerRouter from './routes/customer'
+import reviewsRouter from './routes/reviews'
+import restaurantProfileRouter from './routes/restaurantProfile'
 
 const app = express()
 const httpServer = createServer(app)
@@ -49,6 +51,8 @@ app.use('/api/dashboard', dashboardRouter)
 app.use('/api/upload', uploadRouter)
 app.use('/api/events', eventRouter)
 app.use('/api/customer', customerRouter)
+app.use('/api/reviews', reviewsRouter)
+app.use('/api/restaurant', restaurantProfileRouter)
 
 app.get('/', (_, res) => res.json({ name: 'Eat In API', status: 'ok' }))
 

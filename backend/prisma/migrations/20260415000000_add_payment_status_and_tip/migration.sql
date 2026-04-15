@@ -1,0 +1,6 @@
+-- CreateEnum
+CREATE TYPE "OrderPaymentStatus" AS ENUM ('AWAITING_PAYMENT', 'PARTIALLY_PAID', 'PAID');
+
+-- AlterTable
+ALTER TABLE "orders" ADD COLUMN "tip" DOUBLE PRECISION NOT NULL DEFAULT 0,
+ADD COLUMN "paymentStatus" "OrderPaymentStatus" NOT NULL DEFAULT 'AWAITING_PAYMENT';

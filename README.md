@@ -1,6 +1,3 @@
-<<<<<<< HEAD
-# eat-in-platform
-=======
 # Eat In
 
 > Sistema operacional do restaurante físico moderno.
@@ -19,37 +16,35 @@
 ## Estrutura
 
 ```
-Eat In/
-├── apps/
-│   ├── api/                    # Backend Express + Socket.io
-│   │   ├── prisma/
-│   │   │   ├── schema.prisma
-│   │   │   └── seed.ts
-│   │   └── src/
-│   │       ├── config/         # env, validação
-│   │       ├── lib/            # prisma client, jwt
-│   │       ├── middleware/     # auth, error handler
-│   │       ├── routes/         # auth, menu, orders, kitchen, dashboard
-│   │       └── socket/         # handlers Socket.io
-│   └── web/                    # Frontend Next.js 15
-│       └── src/
-│           ├── app/
-│           │   ├── menu/[slug]/              # Cardápio público (cliente)
-│           │   │   ├── mesa/[tableId]/       # Landing da mesa (QR Code)
-│           │   │   └── pedido/[orderId]/     # Acompanhamento do pedido
-│           │   └── restaurant/
-│           │       ├── login/                # Área staff
-│           │       ├── dashboard/            # KPIs + gráficos
-│           │       ├── pedidos/              # Gestão de pedidos
-│           │       └── cozinha/              # Kanban da cozinha
-│           ├── components/
-│           │   ├── customer/   # Menu, carrinho, pagamento, status
-│           │   ├── restaurant/ # Layout sidebar
-│           │   └── ui/         # Button, Badge, Spinner
-│           ├── lib/            # api (axios), socket, utils
-│           └── store/          # cart (zustand), auth (zustand)
+EatIn/
+├── backend/                    # Backend Express + Socket.io
+│   ├── prisma/
+│   │   ├── schema.prisma
+│   │   └── seed.ts
+│   └── src/
+│       ├── lib/                # prisma client, jwt
+│       ├── middleware/         # auth, error handler
+│       └── routes/             # auth, menu, orders, kitchen, dashboard
+├── frontend/                   # Frontend Next.js 15
+│   └── src/
+│       ├── app/
+│       │   ├── menu/[slug]/              # Cardápio público (cliente)
+│       │   │   ├── mesa/[tableId]/       # Landing da mesa (QR Code)
+│       │   │   └── pedido/[orderId]/     # Acompanhamento do pedido
+│       │   ├── restaurant/
+│       │   │   ├── login/                # Área staff
+│       │   │   ├── dashboard/            # KPIs + gráficos
+│       │   │   ├── pedidos/              # Gestão de pedidos
+│       │   │   └── mesas/                # Gestão de mesas
+│       │   └── client/                   # Área do cliente
+│       ├── components/
+│       │   ├── customer/   # Menu, carrinho, pagamento, status
+│       │   ├── restaurant/ # Layout sidebar
+│       │   └── ui/         # Button, Badge, Spinner
+│       ├── lib/            # api (axios), socket, utils
+│       └── store/          # cart (zustand), auth (zustand)
 └── packages/
-    └── shared/                 # Types + Socket events compartilhados
+    └── shared/             # Types + Socket events compartilhados
 ```
 
 ## Início rápido
@@ -75,7 +70,6 @@ npm run dev
 | `http://localhost:3000/restaurant/login` | Login staff |
 | `http://localhost:3000/restaurant/dashboard` | Dashboard |
 | `http://localhost:3000/restaurant/pedidos` | Pedidos |
-| `http://localhost:3000/restaurant/cozinha` | Cozinha (kanban) |
 | `http://localhost:3001/api/health` | Health check API |
 
 ## Fluxo completo
@@ -117,4 +111,3 @@ Cliente escaneia QR Code
 |-------|-------|-------|
 | Owner | owner@bellaitalia.com | owner123 |
 | Cozinha | cozinha@bellaitalia.com | kitchen123 |
->>>>>>> c774281 (feat: initial commit - Eat In platform)
