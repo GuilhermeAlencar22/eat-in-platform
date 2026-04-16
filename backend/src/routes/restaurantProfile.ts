@@ -5,28 +5,32 @@ import { requireAuth } from '../middleware/auth'
 
 const router = Router()
 
+const SELECT_FIELDS = {
+  id: true,
+  name: true,
+  slug: true,
+  description: true,
+  logo: true,
+  coverImage: true,
+  address: true,
+  phone: true,
+  openingHours: true,
+  isOpen: true,
+  cuisineType: true,
+  petFriendly: true,
+  smokingArea: true,
+  accessible: true,
+  parkingType: true,
+  parkingEase: true,
+  cashbackEnabled: true,
+  cashbackRate: true,
+} as const
+
 router.get('/profile', requireAuth, async (req, res, next) => {
   try {
     const restaurant = await prisma.restaurant.findUnique({
       where: { id: req.staff!.restaurantId },
-      select: {
-        id: true,
-        name: true,
-        slug: true,
-        description: true,
-        logo: true,
-        coverImage: true,
-        address: true,
-        phone: true,
-        openingHours: true,
-        isOpen: true,
-        cuisineType: true,
-        petFriendly: true,
-        smokingArea: true,
-        accessible: true,
-        parkingType: true,
-        parkingEase: true,
-      },
+      select: SELECT_FIELDS,
     })
     if (!restaurant) return res.status(404).json({ error: 'Restaurante não encontrado' })
     return res.json(restaurant)
@@ -47,6 +51,8 @@ const profileSchema = z.object({
   parkingEase: z.enum(['easy', 'hard']).optional().nullable(),
   logo: z.string().max(500).optional().nullable(),
   coverImage: z.string().max(500).optional().nullable(),
+  cashbackEnabled: z.boolean().optional(),
+  cashbackRate: z.number().min(0).max(1).optional(),
 })
 
 router.put('/profile', requireAuth, async (req, res, next) => {
@@ -55,24 +61,7 @@ router.put('/profile', requireAuth, async (req, res, next) => {
     const restaurant = await prisma.restaurant.update({
       where: { id: req.staff!.restaurantId },
       data,
-      select: {
-        id: true,
-        name: true,
-        slug: true,
-        description: true,
-        logo: true,
-        coverImage: true,
-        address: true,
-        phone: true,
-        openingHours: true,
-        isOpen: true,
-        cuisineType: true,
-        petFriendly: true,
-        smokingArea: true,
-        accessible: true,
-        parkingType: true,
-        parkingEase: true,
-      },
+      select: SELECT_FIELDS,
     })
     return res.json(restaurant)
   } catch (err) { next(err) }

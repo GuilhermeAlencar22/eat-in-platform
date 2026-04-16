@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback } from 'react'
 import Link from 'next/link'
-import { CheckCircle, Clock, ChefHat, Package, ArrowLeft, CreditCard, BellRing, Loader2 } from 'lucide-react'
+import { CheckCircle, Clock, ChefHat, Package, ArrowLeft, CreditCard, BellRing, Loader2, Receipt, ChevronRight } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { api } from '@/lib/api'
 import { connectSocket, disconnectSocket } from '@/lib/socket'
@@ -280,6 +280,42 @@ export default function OrderPage({ params }: OrderPageProps) {
           )}
         </div>
 
+        {/* Table actions */}
+        {order.tableId && !isCancelled && (
+          <div className="space-y-3">
+            <Link
+              href={`/menu/${params.slug}`}
+              className="flex items-center justify-between bg-white rounded-3xl p-5 shadow-sm border border-gray-100 hover:border-brand-200 transition-colors active:scale-[0.99]"
+            >
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 bg-brand-50 rounded-2xl flex items-center justify-center">
+                  <ChevronRight size={18} className="text-brand-500 rotate-180" />
+                </div>
+                <div>
+                  <p className="font-semibold text-gray-800 text-sm">Fazer mais pedidos</p>
+                  <p className="text-xs text-gray-400 mt-0.5">Voltar ao menu</p>
+                </div>
+              </div>
+              <ChevronRight size={16} className="text-gray-300" />
+            </Link>
+            <Link
+              href={`/menu/${params.slug}/conta?table=${order.tableId}`}
+              className="flex items-center justify-between bg-white rounded-3xl p-5 shadow-sm border border-gray-100 hover:border-brand-200 transition-colors active:scale-[0.99]"
+            >
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 bg-brand-50 rounded-2xl flex items-center justify-center">
+                  <Receipt size={18} className="text-brand-500" />
+                </div>
+                <div>
+                  <p className="font-semibold text-gray-800 text-sm">Ver conta da mesa</p>
+                  <p className="text-xs text-gray-400 mt-0.5">Itens entregues · fechar conta</p>
+                </div>
+              </div>
+              <ChevronRight size={16} className="text-gray-300" />
+            </Link>
+          </div>
+        )}
+
         {/* Call waiter — only for table orders */}
         {order.tableId && !isCancelled && (
           <div className="bg-white rounded-3xl p-5 shadow-sm border border-gray-100">
@@ -314,8 +350,8 @@ export default function OrderPage({ params }: OrderPageProps) {
           </div>
         )}
 
-        {/* Payment section */}
-        {canPay && (
+        {/* Payment section — only for non-table orders */}
+        {!order.tableId && canPay && (
           <div className="bg-white rounded-3xl p-5 shadow-sm border border-gray-100">
             <div className="flex items-center gap-3 mb-4">
               <div className="w-10 h-10 bg-gray-100 rounded-2xl flex items-center justify-center">
@@ -339,7 +375,7 @@ export default function OrderPage({ params }: OrderPageProps) {
           </div>
         )}
 
-        {isPaid && (
+        {!order.tableId && isPaid && (
           <div className="bg-emerald-50 border border-emerald-100 rounded-3xl p-5">
             <div className="flex items-center gap-3">
               <CheckCircle size={20} className="text-emerald-600 flex-shrink-0" />

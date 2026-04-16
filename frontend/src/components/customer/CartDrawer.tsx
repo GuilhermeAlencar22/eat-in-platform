@@ -17,9 +17,11 @@ interface CartDrawerProps {
   open: boolean
   onClose: () => void
   restaurantSlug: string
+  cashbackEnabled?: boolean
+  cashbackRate?: number
 }
 
-export function CartDrawer({ open, onClose, restaurantSlug }: CartDrawerProps) {
+export function CartDrawer({ open, onClose, restaurantSlug, cashbackEnabled = false, cashbackRate = 0.02 }: CartDrawerProps) {
   const { items, updateQuantity, removeItem, clearCart, total, restaurantId, tableId, customerName, setCustomerName } =
     useCartStore()
   const { customer, token: customerToken, isAuthenticated, logout } = useCustomerAuth()
@@ -79,8 +81,12 @@ export function CartDrawer({ open, onClose, restaurantSlug }: CartDrawerProps) {
       clearCart()
       setUseCashback(false)
       onClose()
-      toast.success('Pedido enviado para a cozinha!')
-      router.push(`/menu/${restaurantSlug}/pedido/${order.id}`)
+      if (tableId) {
+        toast.success('Pedido enviado para a cozinha! Acompanhe na conta da mesa.')
+      } else {
+        toast.success('Pedido enviado para a cozinha!')
+        router.push(`/menu/${restaurantSlug}/pedido/${order.id}`)
+      }
     } catch (err: any) {
       const msg = err?.response?.data?.error || err?.response?.data?.message || 'Erro ao fazer pedido'
       toast.error(msg)
@@ -107,7 +113,7 @@ export function CartDrawer({ open, onClose, restaurantSlug }: CartDrawerProps) {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 60 }}
               transition={{ type: 'spring', damping: 25, stiffness: 300 }}
-              className="relative w-full max-w-md bg-white rounded-t-3xl sm:rounded-3xl overflow-hidden z-10 max-h-[90vh] flex flex-col"
+              className="relative w-full max-w-md bg-white rounded-t-3xl sm:rounded-3xl z-10 max-h-[90vh] flex flex-col"
             >
               {/* Header */}
               <div className="flex items-center justify-between p-5 pb-4 flex-shrink-0">
@@ -141,20 +147,22 @@ export function CartDrawer({ open, onClose, restaurantSlug }: CartDrawerProps) {
                     {/* Customer section */}
                     {isAuthenticated() ? (
                       <div className="bg-brand-50 rounded-2xl p-4 flex items-center justify-between">
-                        <div className="flex items-center gap-2.5">
-                          <div className="w-8 h-8 bg-brand-100 rounded-xl flex items-center justify-center">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="w-8 h-8 bg-brand-100 rounded-xl flex items-center justify-center flex-shrink-0">
                             <User size={15} className="text-brand-600" />
                           </div>
-                          <div>
-                            <p className="text-sm font-semibold text-brand-800">{customer!.name}</p>
-                            <p className="text-xs text-brand-500">
-                              Cashback: <span className="font-bold">{formatCurrency(cashbackAvailable)}</span>
-                            </p>
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold text-brand-800 truncate">{customer!.name}</p>
+                            {cashbackEnabled && (
+                              <p className="text-xs text-brand-500">
+                                Cashback: <span className="font-bold">{formatCurrency(cashbackAvailable)}</span>
+                              </p>
+                            )}
                           </div>
                         </div>
                         <button
                           onClick={() => { logout(); setUseCashback(false) }}
-                          className="p-1.5 rounded-lg hover:bg-brand-100 transition-colors"
+                          className="p-1.5 rounded-lg hover:bg-brand-100 transition-colors flex-shrink-0 ml-2"
                         >
                           <LogOut size={14} className="text-brand-400" />
                         </button>
@@ -170,43 +178,43 @@ export function CartDrawer({ open, onClose, restaurantSlug }: CartDrawerProps) {
                             className="w-full bg-white border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-400 transition-all"
                           />
                         </div>
-                        <button
-                          onClick={() => setAuthOpen(true)}
-                          className="w-full flex items-center justify-between bg-amber-50 border border-amber-100 rounded-2xl px-4 py-3 text-sm"
-                        >
-                          <div className="flex items-center gap-2">
-                            <Coins size={16} className="text-amber-500" />
-                            <span className="font-semibold text-amber-800">Entre e ganhe 2% de cashback</span>
-                          </div>
-                          <ChevronRight size={14} className="text-amber-400" />
-                        </button>
+                        {cashbackEnabled && (
+                          <button
+                            onClick={() => setAuthOpen(true)}
+                            className="w-full flex items-center justify-between bg-amber-50 border border-amber-100 rounded-2xl px-4 py-3 text-sm"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <Coins size={16} className="text-amber-500 flex-shrink-0" />
+                              <span className="font-semibold text-amber-800 truncate">
+                                Entre e ganhe {Math.round(cashbackRate * 100)}% de cashback
+                              </span>
+                            </div>
+                            <ChevronRight size={14} className="text-amber-400 flex-shrink-0 ml-2" />
+                          </button>
+                        )}
                       </div>
                     )}
 
-                    {/* Cashback toggle */}
-                    {isAuthenticated() && cashbackAvailable > 0 && (
+                    {/* Cashback toggle — only shown when restaurant has cashback enabled */}
+                    {cashbackEnabled && isAuthenticated() && cashbackAvailable > 0 && (
                       <button
                         onClick={() => setUseCashback(!useCashback)}
                         className={cn(
-                          'w-full flex items-center justify-between rounded-2xl px-4 py-3 text-sm border-2 transition-all',
-                          useCashback
-                            ? 'border-brand-400 bg-brand-50'
-                            : 'border-gray-100 bg-gray-50'
+                          'w-full flex items-center gap-3 rounded-2xl px-4 py-3 text-sm border-2 transition-all',
+                          useCashback ? 'border-brand-400 bg-brand-50' : 'border-gray-100 bg-gray-50'
                         )}
                       >
-                        <div className="flex items-center gap-2">
-                          <Coins size={16} className={useCashback ? 'text-brand-500' : 'text-gray-400'} />
-                          <span className={cn('font-semibold', useCashback ? 'text-brand-700' : 'text-gray-600')}>
-                            Usar cashback ({formatCurrency(cashbackAvailable)})
-                          </span>
-                        </div>
+                        <Coins size={15} className={cn('flex-shrink-0', useCashback ? 'text-brand-500' : 'text-gray-400')} />
+                        <span className={cn('font-semibold flex-1 min-w-0 text-left truncate', useCashback ? 'text-brand-700' : 'text-gray-600')}>
+                          Usar cashback ({formatCurrency(cashbackAvailable)})
+                        </span>
                         <div className={cn(
-                          'w-10 h-5 rounded-full transition-colors relative',
+                          'w-9 h-5 rounded-full transition-colors relative flex-shrink-0',
                           useCashback ? 'bg-brand-500' : 'bg-gray-300'
                         )}>
                           <span className={cn(
                             'absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform',
-                            useCashback ? 'translate-x-5' : 'translate-x-0.5'
+                            useCashback ? 'translate-x-[18px]' : 'translate-x-0.5'
                           )} />
                         </div>
                       </button>
@@ -278,9 +286,11 @@ export function CartDrawer({ open, onClose, restaurantSlug }: CartDrawerProps) {
                       Confirmar pedido
                       <ChevronRight size={18} />
                     </Button>
-                    {isAuthenticated() && (
+                    {cashbackEnabled && isAuthenticated() && (
                       <p className="text-center text-xs text-gray-400">
-                        Você vai ganhar <span className="text-brand-500 font-semibold">{formatCurrency(orderTotal * 0.02)}</span> de cashback neste pedido
+                        Você vai ganhar{' '}
+                        <span className="text-brand-500 font-semibold">{formatCurrency(orderTotal * cashbackRate)}</span>{' '}
+                        de cashback neste pedido
                       </p>
                     )}
                   </div>

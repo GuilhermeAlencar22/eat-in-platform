@@ -2,10 +2,9 @@
 
 import { useState, useEffect, useRef } from 'react'
 import Image from 'next/image'
-import { ShoppingBag, MapPin, Clock, Megaphone, Tag, User, Coins } from 'lucide-react'
+import { ShoppingBag, MapPin, Clock, Megaphone, Tag, User, Coins, Receipt, ChevronRight } from 'lucide-react'
 import { motion } from 'framer-motion'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
 import { api, imgUrl } from '@/lib/api'
 import { useCartStore } from '@/store/cart'
 import { useCustomerAuth } from '@/store/customerAuth'
@@ -60,57 +59,28 @@ export default function MenuPage({ params, searchParams }: MenuPageProps) {
   const [activeCategory, setActiveCategory] = useState<string>('')
   const [selectedItem, setSelectedItem] = useState<{ item: MenuItem; effectivePrice?: number } | null>(null)
   const [cartOpen, setCartOpen] = useState(false)
+  const [resolvedTableId, setResolvedTableId] = useState<string | null>(null)
   const sectionRefs = useRef<Record<string, HTMLElement | null>>({})
   const cartCount = useCartStore((s) => s.itemCount())
   const cartTotal = useCartStore((s) => s.total())
   const setContext = useCartStore((s) => s.setContext)
   const { customer, isAuthenticated } = useCustomerAuth()
-  const router = useRouter()
 
   useEffect(() => {
     api.get(`/menu/${params.slug}`).then(({ data }) => {
       setRestaurant(data)
       if (data.categories?.[0]) setActiveCategory(data.categories[0].id)
 
-      // Support ?table=ID QR code format — resolve table and set context
       if (searchParams.table && data.id) {
         api.get(`/menu/${params.slug}/table/${searchParams.table}`)
           .then(({ data: tableData }) => {
             setContext(tableData.restaurant.id, tableData.id)
-
-            // Try to recover active comanda for this table
-            const tableId = tableData.id
-            const savedOrderId = localStorage.getItem(`eatin:active-order:${tableId}`)
-
-            // First try by saved orderId (fastest)
-            const tryRecover = savedOrderId
-              ? api.get(`/orders/${savedOrderId}`).then(({ data: order }) => {
-                  const inactive = ['DELIVERED', 'CANCELLED']
-                  const isPaid = !!order.payment
-                  if (!inactive.includes(order.status) && !isPaid) return order
-                  return null
-                }).catch(() => null)
-              : Promise.resolve(null)
-
-            tryRecover.then((order) => {
-              if (order) {
-                router.replace(`/menu/${params.slug}/pedido/${order.id}`)
-                return
-              }
-              // Fallback: query backend for active order by tableId
-              api.get(`/orders/active?tableId=${tableId}`)
-                .then(({ data: activeOrder }) => {
-                  // Save recovered orderId for future tab closures
-                  localStorage.setItem(`eatin:active-order:${tableId}`, activeOrder.id)
-                  router.replace(`/menu/${params.slug}/pedido/${activeOrder.id}`)
-                })
-                .catch(() => { /* no active order — stay on menu */ })
-            })
+            setResolvedTableId(tableData.id)
           })
-          .catch(() => { /* ignore — user can still browse menu */ })
+          .catch(() => {})
       }
     }).finally(() => setLoading(false))
-  }, [params.slug, searchParams.table, setContext, router])
+  }, [params.slug, searchParams.table, setContext])
 
   function scrollToCategory(id: string) {
     setActiveCategory(id)
@@ -181,28 +151,31 @@ export default function MenuPage({ params, searchParams }: MenuPageProps) {
         </div>
 
         <div className="absolute top-4 right-4 flex items-center gap-2">
-          <Link
-            href={`/menu/${params.slug}/conta`}
-            className="flex items-center gap-1.5 bg-white/20 backdrop-blur-sm text-white px-2.5 py-1 rounded-full text-xs font-semibold hover:bg-white/30 transition-colors"
-          >
-            {isAuthenticated() ? (
-              <>
-                <Coins size={11} className="text-amber-300" />
-                {formatCurrency(customer!.cashback)}
-              </>
-            ) : (
-              <>
-                <User size={11} />
-                Entrar
-              </>
-            )}
-          </Link>
           <span className={cn(
             'px-2.5 py-1 rounded-full text-xs font-bold',
             restaurant.isOpen ? 'bg-emerald-500 text-white' : 'bg-red-500 text-white'
           )}>
             {restaurant.isOpen ? 'Aberto' : 'Fechado'}
           </span>
+          <Link
+            href={`/menu/${params.slug}/conta${resolvedTableId ? `?table=${resolvedTableId}` : ''}`}
+            className="flex items-center gap-1.5 bg-white/20 backdrop-blur-sm text-white px-3 py-1.5 rounded-full text-xs font-semibold hover:bg-white/30 transition-colors"
+          >
+            {isAuthenticated() ? (
+              <>
+                {restaurant.cashbackEnabled && <Coins size={11} className="text-amber-300" />}
+                {restaurant.cashbackEnabled
+                  ? <span>{formatCurrency(customer!.cashback)}</span>
+                  : <span>{customer!.name.split(' ')[0]}</span>
+                }
+              </>
+            ) : (
+              <>
+                <User size={11} />
+                <span>Entrar</span>
+              </>
+            )}
+          </Link>
         </div>
       </div>
 
@@ -342,8 +315,34 @@ export default function MenuPage({ params, searchParams }: MenuPageProps) {
         </motion.div>
       )}
 
+      {/* "Ver conta" floating bar — only on table mode, when no cart items */}
+      {resolvedTableId && cartCount === 0 && (
+        <motion.div
+          initial={{ y: 80, opacity: 0 }}
+          animate={{ y: 0, opacity: 1 }}
+          className="fixed bottom-6 left-4 right-4 max-w-md mx-auto z-30"
+        >
+          <Link
+            href={`/menu/${params.slug}/conta?table=${resolvedTableId}`}
+            className="w-full bg-white border border-gray-200 text-gray-800 rounded-2xl px-5 py-3.5 flex items-center justify-between shadow-lg"
+          >
+            <div className="flex items-center gap-2.5">
+              <Receipt size={18} className="text-brand-500" />
+              <span className="font-semibold text-sm">Ver conta da mesa</span>
+            </div>
+            <ChevronRight size={16} className="text-gray-400" />
+          </Link>
+        </motion.div>
+      )}
+
       <ItemDetailModal item={selectedItem} onClose={() => setSelectedItem(null)} />
-      <CartDrawer open={cartOpen} onClose={() => setCartOpen(false)} restaurantSlug={params.slug} />
+      <CartDrawer
+        open={cartOpen}
+        onClose={() => setCartOpen(false)}
+        restaurantSlug={params.slug}
+        cashbackEnabled={restaurant.cashbackEnabled}
+        cashbackRate={restaurant.cashbackRate}
+      />
     </div>
   )
 }

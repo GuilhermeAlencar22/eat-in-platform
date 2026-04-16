@@ -22,8 +22,10 @@ model Restaurant {
   petFriendly  Boolean    @default(false)
   smokingArea  Boolean    @default(false)
   accessible   Boolean    @default(false)
-  parkingType  String?    // "street" | "valet" | "none"
-  parkingEase  String?    // "easy" | "hard"
+  parkingType       String?    // "street" | "valet" | "none"
+  parkingEase       String?    // "easy" | "hard"
+  cashbackEnabled   Boolean    @default(false)
+  cashbackRate      Float      @default(0.02) // fraction, e.g. 0.02 = 2%
   tables       Table[]
   categories   Category[]
   orders       Order[]
@@ -38,19 +40,26 @@ model Restaurant {
 }
 
 model Table {
-  id           String     @id @default(cuid())
+  id           String      @id @default(cuid())
   number       Int
   restaurantId String
-  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
-  qrCode       String     @unique @default(cuid())
+  restaurant   Restaurant  @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  qrCode       String      @unique @default(cuid())
   label        String?
-  capacity     Int        @default(4)
-  isActive     Boolean    @default(true)
+  capacity     Int         @default(4)
+  isActive     Boolean     @default(true)
+  tableStatus  TableStatus @default(FREE)
   orders       Order[]
   waiterCalls  WaiterCall[]
 
   @@unique([restaurantId, number])
   @@map("tables")
+}
+
+enum TableStatus {
+  FREE
+  OCCUPIED
+  BILL_REQUESTED
 }
 
 model Staff {
@@ -125,6 +134,7 @@ model Order {
   cashbackUsed   Float              @default(0)
   cashbackEarned Float              @default(0)
   tip            Float              @default(0)
+  billRequested  Boolean            @default(false)
   paymentStatus  OrderPaymentStatus @default(AWAITING_PAYMENT)
   payment        Payment?
   createdAt      DateTime           @default(now())
@@ -184,11 +194,11 @@ enum WaiterCallStatus {
 }
 
 model OrderItem {
-  id         String   @id @default(cuid())
+  id         String    @id @default(cuid())
   orderId    String
-  order      Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  menuItemId String
-  menuItem   MenuItem @relation(fields: [menuItemId], references: [id])
+  order      Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  menuItemId String?
+  menuItem   MenuItem? @relation(fields: [menuItemId], references: [id], onDelete: SetNull)
   quantity   Int
   price      Float
   notes      String?

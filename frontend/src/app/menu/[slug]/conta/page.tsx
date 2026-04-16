@@ -1,17 +1,22 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-import { useRouter, useParams } from 'next/navigation'
+import React, { useEffect, useState, useCallback } from 'react'
+import { useRouter, useParams, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
-import { ArrowLeft, Coins, Receipt, User, LogOut } from 'lucide-react'
-import { motion } from 'framer-motion'
+import {
+  ArrowLeft, LogOut, TrendingUp, ShoppingBag, ChevronRight, Wallet,
+  Receipt, Clock, CheckCircle2, AlertCircle, Loader2, BellRing,
+  ChefHat, Package, CheckCircle, UtensilsCrossed,
+} from 'lucide-react'
+import { motion, AnimatePresence } from 'framer-motion'
 import { api } from '@/lib/api'
 import { useCustomerAuth } from '@/store/customerAuth'
 import { CustomerAuthModal } from '@/components/customer/CustomerAuthModal'
 import { PageLoader } from '@/components/ui/Spinner'
-import { formatCurrency, formatTime } from '@/lib/utils'
+import { formatCurrency, formatDate, formatTime } from '@/lib/utils'
 import { cn } from '@/lib/utils'
-import type { OrderStatus } from '@eatin/shared'
+import type { OrderStatus, BillSummary } from '@eatin/shared'
+import toast from 'react-hot-toast'
 
 interface CustomerWithOrders {
   id: string
@@ -31,25 +36,254 @@ interface CustomerWithOrders {
   }>
 }
 
-const STATUS_LABEL: Record<OrderStatus, { label: string; color: string }> = {
-  PENDING: { label: 'Aguardando', color: 'text-amber-600 bg-amber-50' },
-  PREPARING: { label: 'Preparando', color: 'text-blue-600 bg-blue-50' },
-  READY: { label: 'Pronto', color: 'text-emerald-600 bg-emerald-50' },
-  DELIVERED: { label: 'Entregue', color: 'text-gray-600 bg-gray-100' },
-  CANCELLED: { label: 'Cancelado', color: 'text-red-600 bg-red-50' },
+const STATUS_CONFIG: Record<OrderStatus, { label: string; dot: string; text: string }> = {
+  PENDING:   { label: 'Aguardando', dot: 'bg-amber-400',   text: 'text-amber-700' },
+  PREPARING: { label: 'Preparando', dot: 'bg-blue-400',    text: 'text-blue-700' },
+  READY:     { label: 'Pronto',     dot: 'bg-emerald-400', text: 'text-emerald-700' },
+  DELIVERED: { label: 'Entregue',   dot: 'bg-gray-400',    text: 'text-gray-500' },
+  CANCELLED: { label: 'Cancelado',  dot: 'bg-red-400',     text: 'text-red-600' },
 }
+
+const TIP_OPTIONS = [
+  { label: '5%', value: 0.05 },
+  { label: '10%', value: 0.10 },
+  { label: '15%', value: 0.15 },
+]
+
+type PaymentMethod = 'CREDIT_CARD' | 'DEBIT_CARD' | 'PIX' | 'CASH'
+const PAYMENT_METHODS: { value: PaymentMethod; label: string }[] = [
+  { value: 'PIX', label: 'Pix' },
+  { value: 'CREDIT_CARD', label: 'Crédito' },
+  { value: 'DEBIT_CARD', label: 'Débito' },
+  { value: 'CASH', label: 'Dinheiro' },
+]
+
+function getInitials(name: string) {
+  return name.split(' ').slice(0, 2).map((n) => n[0]).join('').toUpperCase()
+}
+
+// ─── Checkout Modal ───────────────────────────────────────────────────────────
+
+interface CheckoutModalProps {
+  bill: BillSummary
+  open: boolean
+  onClose: () => void
+  onSuccess: () => void
+  slug: string
+  tableId: string
+  token: string | null
+}
+
+function CheckoutModal({ bill, open, onClose, onSuccess, tableId, token }: CheckoutModalProps) {
+  const [tipMode, setTipMode] = useState<'percent' | 'custom'>('percent')
+  const [tipPercent, setTipPercent] = useState<number>(0.1)
+  const [customTip, setCustomTip] = useState('')
+  const [method, setMethod] = useState<PaymentMethod>('PIX')
+  const [loading, setLoading] = useState(false)
+
+  const tipValue = tipMode === 'percent'
+    ? parseFloat((bill.subtotal * tipPercent).toFixed(2))
+    : parseFloat(parseFloat(customTip || '0').toFixed(2))
+
+  const total = parseFloat((bill.subtotal + tipValue).toFixed(2))
+
+  async function handleCheckout() {
+    setLoading(true)
+    try {
+      const headers: Record<string, string> = {}
+      if (token) headers['Authorization'] = `Bearer ${token}`
+
+      await api.post(`/orders/table/${tableId}/checkout`, {
+        method,
+        tip: tipValue,
+      }, { headers })
+
+      toast.success('Conta fechada com sucesso!')
+      onSuccess()
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || 'Erro ao fechar conta')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  if (!open) return null
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center">
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        className="absolute inset-0 bg-black/50 backdrop-blur-sm"
+        onClick={onClose}
+      />
+      <motion.div
+        initial={{ opacity: 0, y: 60 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: 60 }}
+        transition={{ type: 'spring', damping: 25, stiffness: 300 }}
+        className="relative w-full max-w-md bg-white rounded-t-3xl sm:rounded-3xl z-10 max-h-[90vh] flex flex-col"
+      >
+        <div className="p-5 pb-4 border-b border-gray-100 flex-shrink-0">
+          <h2 className="text-lg font-bold text-gray-900">Fechar conta</h2>
+          <p className="text-sm text-gray-400 mt-0.5">
+            Mesa {bill.tableLabel ?? bill.tableNumber}
+          </p>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-5 space-y-5">
+          {/* Items delivered */}
+          <div>
+            <p className="text-sm font-semibold text-gray-700 mb-3">Itens entregues</p>
+            <div className="space-y-2">
+              {bill.items.map((item) => (
+                <div key={`${item.menuItemId}-${item.unitPrice}`} className="flex items-center justify-between gap-3 text-sm">
+                  <span className="text-gray-800">
+                    <span className="font-semibold">{item.quantity}x</span> {item.name}
+                  </span>
+                  <span className="font-semibold text-gray-700 flex-shrink-0">
+                    {formatCurrency(item.total)}
+                  </span>
+                </div>
+              ))}
+            </div>
+            <div className="flex items-center justify-between mt-3 pt-3 border-t border-gray-100">
+              <span className="text-sm text-gray-500">Subtotal</span>
+              <span className="font-semibold text-gray-800">{formatCurrency(bill.subtotal)}</span>
+            </div>
+          </div>
+
+          {/* Tip */}
+          <div>
+            <p className="text-sm font-semibold text-gray-700 mb-3">Gorjeta (opcional)</p>
+            <div className="flex gap-2 mb-3">
+              {TIP_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  onClick={() => { setTipMode('percent'); setTipPercent(opt.value) }}
+                  className={cn(
+                    'flex-1 py-2 rounded-xl text-sm font-semibold border-2 transition-all',
+                    tipMode === 'percent' && tipPercent === opt.value
+                      ? 'border-brand-500 bg-brand-50 text-brand-700'
+                      : 'border-gray-100 bg-gray-50 text-gray-600'
+                  )}
+                >
+                  {opt.label}
+                </button>
+              ))}
+              <button
+                onClick={() => setTipMode('custom')}
+                className={cn(
+                  'flex-1 py-2 rounded-xl text-sm font-semibold border-2 transition-all',
+                  tipMode === 'custom'
+                    ? 'border-brand-500 bg-brand-50 text-brand-700'
+                    : 'border-gray-100 bg-gray-50 text-gray-600'
+                )}
+              >
+                Outro
+              </button>
+            </div>
+            {tipMode === 'custom' && (
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                placeholder="Valor da gorjeta (R$)"
+                value={customTip}
+                onChange={(e) => setCustomTip(e.target.value)}
+                className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-400"
+              />
+            )}
+            {tipValue > 0 && (
+              <p className="text-xs text-brand-600 font-medium mt-2">
+                Gorjeta: +{formatCurrency(tipValue)}
+              </p>
+            )}
+          </div>
+
+          {/* Payment method */}
+          <div>
+            <p className="text-sm font-semibold text-gray-700 mb-3">Forma de pagamento</p>
+            <div className="grid grid-cols-2 gap-2">
+              {PAYMENT_METHODS.map((m) => (
+                <button
+                  key={m.value}
+                  onClick={() => setMethod(m.value)}
+                  className={cn(
+                    'py-2.5 rounded-xl text-sm font-semibold border-2 transition-all',
+                    method === m.value
+                      ? 'border-brand-500 bg-brand-50 text-brand-700'
+                      : 'border-gray-100 bg-gray-50 text-gray-600'
+                  )}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Footer */}
+        <div className="p-5 border-t border-gray-100 space-y-3 flex-shrink-0">
+          <div className="flex items-center justify-between">
+            <span className="text-gray-500 text-sm">Total final</span>
+            <span className="font-extrabold text-2xl text-gray-900">{formatCurrency(total)}</span>
+          </div>
+          <button
+            onClick={handleCheckout}
+            disabled={loading}
+            className="w-full bg-brand-500 text-white rounded-2xl py-4 font-bold text-base flex items-center justify-center gap-2 disabled:opacity-60 hover:bg-brand-600 active:scale-[0.98] transition-all"
+          >
+            {loading ? <Loader2 size={18} className="animate-spin" /> : <CheckCircle2 size={18} />}
+            {loading ? 'Processando...' : 'Confirmar pagamento'}
+          </button>
+        </div>
+      </motion.div>
+    </div>
+  )
+}
+
+// ─── Main Page ────────────────────────────────────────────────────────────────
 
 export default function CustomerAccountPage() {
   const params = useParams()
+  const searchParams = useSearchParams()
   const slug = params.slug as string
+  const tableId = searchParams.get('table')
 
   const { customer, token, isAuthenticated, logout, updateCashback } = useCustomerAuth()
   const [data, setData] = useState<CustomerWithOrders | null>(null)
+  const [bill, setBill] = useState<BillSummary | null>(null)
   const [loading, setLoading] = useState(true)
+  const [billLoading, setBillLoading] = useState(false)
+  const [requestingBill, setRequestingBill] = useState(false)
+  const [checkoutOpen, setCheckoutOpen] = useState(false)
   const [authOpen, setAuthOpen] = useState(false)
+  const [paid, setPaid] = useState(false)
   const router = useRouter()
 
+  const isTableMode = !!tableId
+
+  const fetchBill = useCallback(async () => {
+    if (!tableId) return
+    setBillLoading(true)
+    try {
+      const { data: billData } = await api.get(`/orders/table/${tableId}/bill`)
+      setBill(billData)
+    } catch {
+      setBill(null)
+    } finally {
+      setBillLoading(false)
+    }
+  }, [tableId])
+
   useEffect(() => {
+    if (isTableMode) {
+      fetchBill().finally(() => setLoading(false))
+      return
+    }
+
     if (!isAuthenticated() || !token) {
       setLoading(false)
       setAuthOpen(true)
@@ -65,33 +299,320 @@ export default function CustomerAccountPage() {
       })
       .catch(() => logout())
       .finally(() => setLoading(false))
-  }, [isAuthenticated, token, logout, updateCashback])
+  }, [isTableMode, tableId, isAuthenticated, token, logout, updateCashback, fetchBill])
+
+  async function requestBill() {
+    if (!tableId || requestingBill) return
+    setRequestingBill(true)
+    try {
+      await api.post(`/orders/table/${tableId}/bill-request`)
+      toast.success('Garçom avisado! Aguarde.')
+      fetchBill()
+    } catch {
+      toast.error('Erro ao solicitar a conta')
+    } finally {
+      setRequestingBill(false)
+    }
+  }
 
   if (loading) return <PageLoader />
+
+  // ── Table bill mode ──────────────────────────────────────────────────────
+
+  const ORDER_TIMELINE: { status: OrderStatus; icon: React.ElementType; label: string }[] = [
+    { status: 'PENDING',   icon: Clock,      label: 'Recebido' },
+    { status: 'PREPARING', icon: ChefHat,    label: 'Preparando' },
+    { status: 'READY',     icon: Package,    label: 'Pronto' },
+    { status: 'DELIVERED', icon: CheckCircle, label: 'Entregue' },
+  ]
+
+  if (isTableMode) {
+    if (paid) {
+      return (
+        <div className="min-h-screen bg-gray-50 flex flex-col items-center justify-center px-6 text-center">
+          <div className="w-20 h-20 bg-emerald-100 rounded-3xl flex items-center justify-center mx-auto mb-5">
+            <CheckCircle2 size={36} className="text-emerald-600" />
+          </div>
+          <h2 className="text-2xl font-extrabold text-gray-900 mb-2">Conta fechada!</h2>
+          <p className="text-gray-500 text-sm mb-8">Obrigado pela visita. Bom apetite!</p>
+          <Link
+            href={`/menu/${slug}`}
+            className="bg-brand-500 text-white font-semibold px-8 py-3 rounded-2xl text-sm"
+          >
+            Voltar ao menu
+          </Link>
+        </div>
+      )
+    }
+
+    const inProgress = bill?.inProgressOrders ?? []
+    const hasActiveOrders = inProgress.length > 0
+    const hasDeliveredItems = (bill?.items.length ?? 0) > 0
+    const hasAnyOrders = hasActiveOrders || hasDeliveredItems
+
+    return (
+      <div className="min-h-screen bg-gray-50 pb-10">
+        {/* Header */}
+        <div className="bg-white border-b border-gray-100 px-4 pt-safe-top">
+          <div className="flex items-center gap-3 py-4">
+            <Link
+              href={`/menu/${slug}`}
+              className="w-9 h-9 bg-gray-100 rounded-xl flex items-center justify-center flex-shrink-0"
+            >
+              <ArrowLeft size={16} className="text-gray-700" />
+            </Link>
+            <h1 className="flex-1 text-base font-bold text-gray-900">
+              Conta da mesa {bill?.tableLabel ?? bill?.tableNumber ?? ''}
+            </h1>
+            <button
+              onClick={fetchBill}
+              disabled={billLoading}
+              className="w-9 h-9 bg-gray-100 rounded-xl flex items-center justify-center flex-shrink-0"
+            >
+              <Loader2 size={15} className={cn('text-gray-500', billLoading && 'animate-spin')} />
+            </button>
+          </div>
+        </div>
+
+        <div className="max-w-md mx-auto px-4 pt-5 space-y-4">
+          {billLoading && !bill ? (
+            <div className="flex items-center justify-center py-16">
+              <Loader2 size={24} className="animate-spin text-brand-500" />
+            </div>
+          ) : (
+            <>
+              {/* Bill requested badge */}
+              {bill?.billRequested && (
+                <motion.div
+                  initial={{ opacity: 0, y: -8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  className="bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3 flex items-center gap-3"
+                >
+                  <BellRing size={18} className="text-amber-500 flex-shrink-0" />
+                  <p className="text-amber-800 text-sm font-medium">Conta solicitada — garçom a caminho</p>
+                </motion.div>
+              )}
+
+              {/* In-progress orders — timeline */}
+              {inProgress.length > 0 && (
+                <motion.div
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  className="bg-white rounded-2xl border border-amber-100 overflow-hidden"
+                >
+                  <div className="px-5 py-4 border-b border-amber-50 flex items-center gap-2">
+                    <Clock size={15} className="text-amber-500" />
+                    <p className="font-bold text-gray-900 text-sm">Em andamento</p>
+                    <span className="text-xs text-amber-600 bg-amber-50 px-2 py-0.5 rounded-full font-semibold ml-auto">
+                      Não cobrado
+                    </span>
+                  </div>
+                  <div className="divide-y divide-gray-50">
+                    {inProgress.map((order: any) => {
+                      const currentIdx = ORDER_TIMELINE.findIndex((s) => s.status === order.status)
+                      return (
+                        <div key={order.id} className="px-5 py-4">
+                          <div className="flex items-center justify-between mb-3">
+                            <span className="text-sm font-bold text-gray-800">Pedido #{order.number}</span>
+                            <Link
+                              href={`/menu/${slug}/pedido/${order.id}`}
+                              className="text-xs text-brand-500 font-semibold flex items-center gap-0.5"
+                            >
+                              Ver <ChevronRight size={11} />
+                            </Link>
+                          </div>
+                          {/* Mini timeline */}
+                          <div className="flex items-center gap-0">
+                            {ORDER_TIMELINE.map((step, idx) => {
+                              const Icon = step.icon
+                              const done = idx <= currentIdx
+                              const active = idx === currentIdx
+                              return (
+                                <div key={step.status} className="flex items-center flex-1 last:flex-none">
+                                  <div className="flex flex-col items-center gap-1">
+                                    <div className={cn(
+                                      'w-7 h-7 rounded-xl flex items-center justify-center',
+                                      active && 'bg-amber-500',
+                                      !active && done && 'bg-emerald-100',
+                                      !done && 'bg-gray-100'
+                                    )}>
+                                      <Icon size={13} className={cn(
+                                        active && 'text-white',
+                                        !active && done && 'text-emerald-600',
+                                        !done && 'text-gray-300'
+                                      )} />
+                                    </div>
+                                    <span className={cn(
+                                      'text-[10px] font-semibold',
+                                      active && 'text-amber-600',
+                                      !active && done && 'text-emerald-600',
+                                      !done && 'text-gray-300'
+                                    )}>{step.label}</span>
+                                  </div>
+                                  {idx < ORDER_TIMELINE.length - 1 && (
+                                    <div className={cn(
+                                      'flex-1 h-0.5 mb-4 mx-1',
+                                      idx < currentIdx ? 'bg-emerald-200' : 'bg-gray-100'
+                                    )} />
+                                  )}
+                                </div>
+                              )
+                            })}
+                          </div>
+                          {/* Items summary */}
+                          <div className="mt-3 space-y-1">
+                            {order.items.map((item: any) => (
+                              <div key={item.id} className="flex items-center gap-2 text-xs text-gray-500">
+                                <span className="w-4 h-4 bg-gray-100 rounded text-[10px] font-bold flex items-center justify-center flex-shrink-0">
+                                  {item.quantity}
+                                </span>
+                                <span>{item.menuItem?.name ?? 'Item'}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </motion.div>
+              )}
+
+              {/* Delivered items */}
+              {hasDeliveredItems ? (
+                <motion.div
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: 0.05 }}
+                  className="bg-white rounded-2xl border border-gray-100 overflow-hidden"
+                >
+                  <div className="px-5 py-4 border-b border-gray-50 flex items-center gap-2">
+                    <CheckCircle size={15} className="text-emerald-500" />
+                    <p className="font-bold text-gray-900">Itens entregues</p>
+                  </div>
+                  <div className="px-5 py-4 space-y-3">
+                    {bill!.items.map((item) => (
+                      <div key={`${item.menuItemId}-${item.unitPrice}`} className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5">
+                          <span className="w-6 h-6 bg-emerald-100 text-emerald-700 rounded-lg text-xs font-bold flex items-center justify-center flex-shrink-0">
+                            {item.quantity}
+                          </span>
+                          <span className="text-sm text-gray-800 font-medium">{item.name}</span>
+                        </div>
+                        <span className="text-sm font-semibold text-gray-700 flex-shrink-0">
+                          {formatCurrency(item.total)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="px-5 py-4 bg-gray-50 border-t border-gray-100 flex items-center justify-between">
+                    <span className="font-bold text-gray-900">Subtotal entregue</span>
+                    <span className="font-extrabold text-xl text-gray-900">{formatCurrency(bill!.subtotal)}</span>
+                  </div>
+                </motion.div>
+              ) : !hasActiveOrders ? (
+                <motion.div
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  className="bg-white rounded-2xl border border-gray-100 p-8 text-center"
+                >
+                  <UtensilsCrossed size={32} className="text-gray-200 mx-auto mb-3" />
+                  <p className="text-gray-500 text-sm font-medium">Nenhum pedido ainda</p>
+                  <p className="text-gray-400 text-xs mt-1">Faça um pedido pelo menu</p>
+                  <Link
+                    href={`/menu/${slug}`}
+                    className="mt-4 inline-block bg-brand-500 text-white text-sm font-semibold px-5 py-2.5 rounded-xl"
+                  >
+                    Ver o menu
+                  </Link>
+                </motion.div>
+              ) : null}
+
+              {/* No orders at all */}
+              {!hasAnyOrders && bill !== null ? null : null}
+
+              {/* Action buttons — only show when there are delivered items */}
+              {hasDeliveredItems && (
+                <motion.div
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: 0.1 }}
+                  className="space-y-3"
+                >
+                  {/* "Pedir conta" — notify waiter, always available when there are delivered items */}
+                  {!bill!.billRequested && (
+                    <button
+                      onClick={requestBill}
+                      disabled={requestingBill}
+                      className="w-full flex items-center justify-center gap-2 bg-amber-50 border border-amber-200 text-amber-800 font-semibold py-3.5 rounded-2xl text-sm hover:bg-amber-100 active:scale-[0.98] transition-all disabled:opacity-60"
+                    >
+                      {requestingBill
+                        ? <Loader2 size={16} className="animate-spin" />
+                        : <BellRing size={16} />
+                      }
+                      {requestingBill ? 'Solicitando...' : 'Pedir conta'}
+                    </button>
+                  )}
+
+                  {/* "Fechar conta" — always available when there are delivered items */}
+                  <button
+                    onClick={() => setCheckoutOpen(true)}
+                    className="w-full flex items-center justify-center gap-2 bg-brand-500 text-white font-bold py-4 rounded-2xl text-base hover:bg-brand-600 active:scale-[0.98] transition-all shadow-lg shadow-brand-500/20"
+                  >
+                    <Receipt size={18} />
+                    Fechar conta · {formatCurrency(bill!.subtotal)}
+                  </button>
+                  {hasActiveOrders && (
+                    <p className="text-center text-xs text-amber-600 font-medium">
+                      {inProgress.length} pedido{inProgress.length > 1 ? 's' : ''} ainda em andamento — apenas itens entregues serão cobrados.
+                    </p>
+                  )}
+                </motion.div>
+              )}
+            </>
+          )}
+        </div>
+
+        <AnimatePresence>
+          {checkoutOpen && bill && (
+            <CheckoutModal
+              bill={bill}
+              open={checkoutOpen}
+              onClose={() => setCheckoutOpen(false)}
+              onSuccess={() => {
+                setCheckoutOpen(false)
+                setPaid(true)
+              }}
+              slug={slug}
+              tableId={tableId!}
+              token={token}
+            />
+          )}
+        </AnimatePresence>
+      </div>
+    )
+  }
+
+  // ── Account history mode ─────────────────────────────────────────────────
 
   if (!isAuthenticated()) {
     return (
       <div className="min-h-screen bg-gray-50 flex flex-col items-center justify-center px-6 text-center">
-        <div className="w-16 h-16 bg-brand-50 rounded-2xl flex items-center justify-center mx-auto mb-4">
-          <User size={28} className="text-brand-500" />
+        <div className="w-16 h-16 bg-brand-100 rounded-2xl flex items-center justify-center mx-auto mb-4">
+          <ShoppingBag size={28} className="text-brand-500" />
         </div>
-
-        <h2 className="text-xl font-bold text-gray-900 mb-2">Minha conta</h2>
-        <p className="text-gray-500 text-sm mb-6">
-          Entre para ver seu cashback e histórico de pedidos
+        <h2 className="text-xl font-bold text-gray-900 mb-1">Minha conta</h2>
+        <p className="text-gray-500 text-sm mb-6 max-w-xs">
+          Entre para ver seu cashback, histórico de pedidos e muito mais.
         </p>
-
         <button
           onClick={() => setAuthOpen(true)}
-          className="bg-brand-500 text-white font-semibold px-6 py-3 rounded-2xl text-sm"
+          className="bg-brand-500 text-white font-semibold px-8 py-3 rounded-2xl text-sm w-full max-w-xs"
         >
           Entrar ou criar conta
         </button>
-
         <Link href={`/menu/${slug}`} className="mt-4 text-sm text-gray-400">
-          ← Voltar ao menu
+          Voltar ao menu
         </Link>
-
         <CustomerAuthModal
           open={authOpen}
           onClose={() => {
@@ -103,59 +624,192 @@ export default function CustomerAccountPage() {
     )
   }
 
+  const name = data?.name ?? customer?.name ?? ''
   const totalOrders = data?.orders.length ?? 0
   const totalSpent = data?.orders.reduce((s, o) => s + o.total, 0) ?? 0
+  const cashback = data?.cashback ?? 0
 
   return (
     <div className="min-h-screen bg-gray-50 pb-10">
       {/* Header */}
-      <div className="bg-brand-500 px-4 pt-safe-top pb-6">
-        <div className="flex items-center gap-3 pt-4 pb-2">
-          <Link href={`/menu/${slug}`} className="w-8 h-8 bg-white/20 rounded-full flex items-center justify-center">
-            <ArrowLeft size={16} className="text-white" />
+      <div className="bg-white border-b border-gray-100 px-4 pt-safe-top">
+        <div className="flex items-center gap-3 py-4">
+          <Link
+            href={`/menu/${slug}`}
+            className="w-9 h-9 bg-gray-100 rounded-xl flex items-center justify-center flex-shrink-0"
+          >
+            <ArrowLeft size={16} className="text-gray-700" />
           </Link>
-
-          <div className="flex-1">
-            <p className="text-white/80 text-xs">Minha conta</p>
-            <p className="text-white font-bold">{data?.name ?? customer?.name}</p>
-          </div>
-
+          <h1 className="flex-1 text-base font-bold text-gray-900">Minha conta</h1>
           <button
             onClick={() => {
               logout()
               router.push(`/menu/${slug}`)
             }}
-            className="w-8 h-8 bg-white/20 rounded-full flex items-center justify-center"
+            className="flex items-center gap-1.5 text-sm text-gray-500 hover:text-red-500 transition-colors px-2 py-1"
           >
-            <LogOut size={14} className="text-white" />
+            <LogOut size={15} />
+            Sair
           </button>
         </div>
       </div>
 
-      <div className="max-w-md mx-auto px-4 -mt-2 space-y-4">
-        {/* Cashback */}
+      <div className="max-w-md mx-auto px-4 pt-5 space-y-4">
+        {/* Profile card */}
         <motion.div
-          initial={{ scale: 0.95, opacity: 0 }}
-          animate={{ scale: 1, opacity: 1 }}
-          className="bg-white rounded-3xl p-5 shadow-sm border border-gray-100"
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="bg-white rounded-2xl p-5 border border-gray-100"
         >
-          <p className="text-sm text-gray-500">Saldo de cashback</p>
-          <p className="text-2xl font-bold">{formatCurrency(data?.cashback ?? 0)}</p>
+          <div className="flex items-center gap-4">
+            <div className="w-14 h-14 bg-brand-100 rounded-2xl flex items-center justify-center flex-shrink-0">
+              <span className="text-brand-600 font-bold text-lg">{getInitials(name)}</span>
+            </div>
+            <div className="min-w-0">
+              <p className="font-bold text-gray-900 text-base leading-tight">{name}</p>
+              <p className="text-gray-400 text-sm mt-0.5 truncate">{data?.email}</p>
+            </div>
+          </div>
         </motion.div>
 
-        {/* Orders */}
-        {data?.orders.map((order) => (
-          <Link
-            key={order.id}
-            href={`/menu/${slug}/pedido/${order.id}`}
-            className="block bg-white p-4 rounded-2xl border"
-          >
-            <p className="font-bold">Pedido #{order.number}</p>
-            <p className="text-xs text-gray-400">
-              {formatTime(order.createdAt)}
+        {/* Stats row */}
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.05 }}
+          className="grid grid-cols-3 gap-3"
+        >
+          <div className="bg-white rounded-2xl p-4 border border-gray-100 text-center">
+            <p className="text-2xl font-extrabold text-gray-900">{totalOrders}</p>
+            <p className="text-xs text-gray-400 mt-0.5">Pedidos</p>
+          </div>
+          <div className="bg-white rounded-2xl p-4 border border-gray-100 text-center">
+            <p className="text-lg font-extrabold text-gray-900 leading-tight">
+              {formatCurrency(totalSpent).replace('R$\u00a0', '')}
             </p>
-          </Link>
-        ))}
+            <p className="text-xs text-gray-400 mt-0.5">Gasto total</p>
+          </div>
+          <div className="bg-brand-50 rounded-2xl p-4 border border-brand-100 text-center">
+            <p className="text-lg font-extrabold text-brand-600 leading-tight">
+              {formatCurrency(cashback).replace('R$\u00a0', '')}
+            </p>
+            <p className="text-xs text-brand-400 mt-0.5">Cashback</p>
+          </div>
+        </motion.div>
+
+        {/* Cashback card */}
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.1 }}
+          className="bg-gradient-to-r from-brand-500 to-brand-600 rounded-2xl p-5 text-white"
+        >
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-white/70 text-sm">Saldo disponível</p>
+              <p className="text-3xl font-extrabold mt-0.5">{formatCurrency(cashback)}</p>
+              <p className="text-white/60 text-xs mt-1">Use no próximo pedido</p>
+            </div>
+            <div className="w-12 h-12 bg-white/15 rounded-2xl flex items-center justify-center">
+              <Wallet size={22} className="text-white" />
+            </div>
+          </div>
+        </motion.div>
+
+        {/* Order history */}
+        <div>
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="text-base font-bold text-gray-900">Histórico de pedidos</h2>
+            {totalOrders > 0 && (
+              <span className="text-xs text-gray-400">{totalOrders} {totalOrders === 1 ? 'pedido' : 'pedidos'}</span>
+            )}
+          </div>
+
+          {!data?.orders.length ? (
+            <div className="bg-white rounded-2xl p-8 border border-gray-100 text-center">
+              <ShoppingBag size={32} className="text-gray-200 mx-auto mb-3" />
+              <p className="text-gray-500 text-sm font-medium">Nenhum pedido ainda</p>
+              <p className="text-gray-400 text-xs mt-1">Seus pedidos aparecerão aqui</p>
+              <Link
+                href={`/menu/${slug}`}
+                className="mt-4 inline-block bg-brand-500 text-white text-sm font-semibold px-5 py-2.5 rounded-xl"
+              >
+                Ver o menu
+              </Link>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {data.orders.map((order, i) => {
+                const status = STATUS_CONFIG[order.status]
+                const itemSummary = order.items
+                  .slice(0, 3)
+                  .map((it) => `${it.quantity}x ${it.menuItem?.name ?? 'Item'}`)
+                  .join(' · ')
+                const hasMore = order.items.length > 3
+                const isActive = order.status === 'PENDING' || order.status === 'PREPARING' || order.status === 'READY'
+
+                return (
+                  <motion.div
+                    key={order.id}
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: 0.12 + i * 0.04 }}
+                  >
+                    <Link
+                      href={`/menu/${slug}/pedido/${order.id}`}
+                      className={cn(
+                        'block bg-white rounded-2xl border transition-all active:scale-[0.99]',
+                        isActive ? 'border-brand-200 shadow-sm' : 'border-gray-100'
+                      )}
+                    >
+                      <div className="p-4">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span className="font-bold text-gray-900 text-sm">Pedido #{order.number}</span>
+                              {isActive && (
+                                <span className="flex items-center gap-1 text-[10px] font-bold text-brand-600 bg-brand-50 px-1.5 py-0.5 rounded-full">
+                                  Ativo
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs text-gray-400 mt-0.5">
+                              {formatDate(order.createdAt)} às {formatTime(order.createdAt)}
+                              {order.table && ` · Mesa ${order.table.label ?? order.table.number}`}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1.5 flex-shrink-0">
+                            <span className={cn('w-1.5 h-1.5 rounded-full', status.dot)} />
+                            <span className={cn('text-xs font-semibold', status.text)}>{status.label}</span>
+                          </div>
+                        </div>
+
+                        {itemSummary && (
+                          <p className="text-xs text-gray-500 mt-2.5 leading-relaxed">
+                            {itemSummary}{hasMore ? ` +${order.items.length - 3} mais` : ''}
+                          </p>
+                        )}
+
+                        <div className="flex items-center justify-between mt-3 pt-3 border-t border-gray-50">
+                          <div className="flex items-center gap-3">
+                            <span className="font-bold text-gray-900 text-sm">{formatCurrency(order.total)}</span>
+                            {order.cashbackEarned > 0 && (
+                              <span className="flex items-center gap-1 text-xs text-brand-500 font-medium">
+                                <TrendingUp size={10} />
+                                +{formatCurrency(order.cashbackEarned)}
+                              </span>
+                            )}
+                          </div>
+                          <ChevronRight size={14} className="text-gray-300" />
+                        </div>
+                      </div>
+                    </Link>
+                  </motion.div>
+                )
+              })}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   )

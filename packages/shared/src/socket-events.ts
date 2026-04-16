@@ -24,6 +24,10 @@ export const SOCKET_EVENTS = {
   CALL_WAITER: 'table:call_waiter',
   WAITER_CALL_STATUS: 'table:waiter_call_status',
 
+  // Bill flow
+  TABLE_BILL_REQUESTED: 'table:bill_requested',
+  TABLE_BILL_CLOSED: 'table:bill_closed',
+
   // System
   ERROR: 'error',
 } as const

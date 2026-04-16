@@ -7,3 +7,6 @@ build/
 *.log
 .DS_Store
 prisma/migrations/
+# macOS duplicates (e.g. "file 2.json")
+* 2.*
+* 2/

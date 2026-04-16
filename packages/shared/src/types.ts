@@ -3,6 +3,7 @@ export type OrderPaymentStatus = 'AWAITING_PAYMENT' | 'PARTIALLY_PAID' | 'PAID'
 export type StaffRole = 'OWNER' | 'MANAGER' | 'WAITER' | 'KITCHEN'
 export type PaymentMethod = 'CREDIT_CARD' | 'DEBIT_CARD' | 'PIX' | 'CASH'
 export type PaymentStatus = 'PENDING' | 'COMPLETED' | 'FAILED'
+export type TableStatus = 'FREE' | 'OCCUPIED' | 'BILL_REQUESTED'
 
 export interface Restaurant {
   id: string
@@ -15,6 +16,8 @@ export interface Restaurant {
   phone: string | null
   openingHours: string | null
   isOpen: boolean
+  cashbackEnabled: boolean
+  cashbackRate: number
   createdAt: Date
   updatedAt: Date
 }
@@ -27,6 +30,28 @@ export interface Table {
   label: string | null
   capacity: number
   isActive: boolean
+  tableStatus: TableStatus
+}
+
+export interface BillItem {
+  menuItemId: string
+  name: string
+  quantity: number
+  unitPrice: number
+  total: number
+}
+
+export interface BillSummary {
+  tableId: string
+  tableNumber: number
+  tableLabel: string | null
+  orders: Order[]
+  inProgressOrders: Order[]
+  items: BillItem[]
+  subtotal: number
+  tip: number
+  total: number
+  billRequested: boolean
 }
 
 export interface Category {

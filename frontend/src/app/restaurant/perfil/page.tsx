@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import Image from 'next/image'
-import { Save, Store, PawPrint, Wind, Accessibility, Car, Upload, ImageIcon, X } from 'lucide-react'
+import { Save, Store, PawPrint, Wind, Accessibility, Car, Upload, ImageIcon, X, Coins } from 'lucide-react'
 import { api, imgUrl } from '@/lib/api'
 import { RestaurantLayout } from '@/components/restaurant/RestaurantLayout'
 import { cn } from '@/lib/utils'
@@ -24,6 +24,8 @@ interface RestaurantProfile {
   accessible: boolean
   parkingType: string | null
   parkingEase: string | null
+  cashbackEnabled: boolean
+  cashbackRate: number
 }
 
 function Toggle({ label, icon: Icon, checked, onChange, color = 'emerald' }: {
@@ -169,6 +171,8 @@ export default function PerfilPage() {
     accessible: false,
     parkingType: null,
     parkingEase: null,
+    cashbackEnabled: false,
+    cashbackRate: 0.02,
   })
   const [restaurantName, setRestaurantName] = useState('')
   const [loading, setLoading] = useState(true)
@@ -192,6 +196,8 @@ export default function PerfilPage() {
         accessible: data.accessible,
         parkingType: data.parkingType,
         parkingEase: data.parkingEase,
+        cashbackEnabled: data.cashbackEnabled,
+        cashbackRate: data.cashbackRate,
       })
     }).finally(() => setLoading(false))
   }, [])
@@ -370,6 +376,49 @@ export default function PerfilPage() {
               <Toggle label="Pet friendly" icon={PawPrint} checked={form.petFriendly} onChange={(v) => set('petFriendly', v)} color="emerald" />
               <Toggle label="Área para fumantes" icon={Wind} checked={form.smokingArea} onChange={(v) => set('smokingArea', v)} color="blue" />
               <Toggle label="Acessível (PCD)" icon={Accessibility} checked={form.accessible} onChange={(v) => set('accessible', v)} color="indigo" />
+            </section>
+
+            {/* Cashback */}
+            <section className="space-y-3">
+              <h2 className="text-xs font-bold text-gray-400 uppercase tracking-wide">Programa de cashback</h2>
+              <Toggle
+                label="Oferecer cashback aos clientes"
+                icon={Coins}
+                checked={form.cashbackEnabled}
+                onChange={(v) => set('cashbackEnabled', v)}
+                color="emerald"
+              />
+              {form.cashbackEnabled && (
+                <div className="bg-gray-50 rounded-2xl p-4 border border-gray-100 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="text-sm font-semibold text-gray-800">Percentual de cashback</p>
+                      <p className="text-xs text-gray-400 mt-0.5">Concedido ao cliente após pagamento</p>
+                    </div>
+                    <span className="text-lg font-extrabold text-gray-900">
+                      {Math.round(form.cashbackRate * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={1}
+                    max={20}
+                    step={1}
+                    value={Math.round(form.cashbackRate * 100)}
+                    onChange={(e) => set('cashbackRate', Number(e.target.value) / 100)}
+                    className="w-full accent-gray-900"
+                  />
+                  <div className="flex justify-between text-xs text-gray-400">
+                    <span>1%</span>
+                    <span>10%</span>
+                    <span>20%</span>
+                  </div>
+                  <p className="text-xs text-gray-500 bg-white rounded-xl px-3 py-2 border border-gray-100">
+                    Ex: pedido de <strong>R$ 100,00</strong> gera{' '}
+                    <strong className="text-gray-900">R$ {(100 * form.cashbackRate).toFixed(2)}</strong> de cashback para o cliente.
+                  </p>
+                </div>
+              )}
             </section>
 
             {/* Estacionamento */}

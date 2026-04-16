@@ -5,44 +5,7 @@ import { requireAuth } from '../middleware/auth'
 
 const router = Router()
 
-// ─── Public ──────────────────────────────────────────────────────────────────
-
-router.get('/:slug', async (req, res, next) => {
-  try {
-    const now = new Date()
-    const restaurant = await prisma.restaurant.findUnique({
-      where: { slug: req.params.slug },
-      include: {
-        categories: {
-          orderBy: { position: 'asc' },
-          include: {
-            items: { where: { available: true }, orderBy: { name: 'asc' } },
-          },
-        },
-        events: {
-          where: { active: true, startDate: { lte: now }, endDate: { gte: now } },
-          orderBy: { startDate: 'asc' },
-          include: { items: { select: { menuItemId: true } } },
-        },
-      },
-    })
-    if (!restaurant) return res.status(404).json({ error: 'Restaurante não encontrado' })
-    return res.json(restaurant)
-  } catch (err) { next(err) }
-})
-
-router.get('/:slug/table/:tableId', async (req, res, next) => {
-  try {
-    const table = await prisma.table.findFirst({
-      where: { id: req.params.tableId, restaurant: { slug: req.params.slug }, isActive: true },
-      include: { restaurant: true },
-    })
-    if (!table) return res.status(404).json({ error: 'Mesa não encontrada' })
-    return res.json(table)
-  } catch (err) { next(err) }
-})
-
-// ─── Protected – manage ──────────────────────────────────────────────────────
+// ─── Protected – manage (must be before /:slug to avoid wildcard match) ──────
 
 router.get('/manage/full', requireAuth, async (req, res, next) => {
   try {
@@ -159,6 +122,43 @@ router.patch('/items/:itemId/availability', requireAuth, async (req, res, next) 
     if (!item) return res.status(404).json({ error: 'Item não encontrado' })
     const updated = await prisma.menuItem.update({ where: { id: item.id }, data: { available } })
     return res.json(updated)
+  } catch (err) { next(err) }
+})
+
+// ─── Public ───────────────────────────────────────────────────────────────────
+
+router.get('/:slug', async (req, res, next) => {
+  try {
+    const now = new Date()
+    const restaurant = await prisma.restaurant.findUnique({
+      where: { slug: req.params.slug },
+      include: {
+        categories: {
+          orderBy: { position: 'asc' },
+          include: {
+            items: { where: { available: true }, orderBy: { name: 'asc' } },
+          },
+        },
+        events: {
+          where: { active: true, startDate: { lte: now }, endDate: { gte: now } },
+          orderBy: { startDate: 'asc' },
+          include: { items: { select: { menuItemId: true } } },
+        },
+      },
+    })
+    if (!restaurant) return res.status(404).json({ error: 'Restaurante não encontrado' })
+    return res.json(restaurant)
+  } catch (err) { next(err) }
+})
+
+router.get('/:slug/table/:tableId', async (req, res, next) => {
+  try {
+    const table = await prisma.table.findFirst({
+      where: { id: req.params.tableId, restaurant: { slug: req.params.slug }, isActive: true },
+      include: { restaurant: true },
+    })
+    if (!table) return res.status(404).json({ error: 'Mesa não encontrada' })
+    return res.json(table)
   } catch (err) { next(err) }
 })
 

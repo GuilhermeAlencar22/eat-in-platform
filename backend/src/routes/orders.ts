@@ -6,7 +6,6 @@ import { requireAuth } from '../middleware/auth'
 import { verifyCustomerToken } from '../lib/jwt'
 import { SOCKET_EVENTS } from '@eatin/shared'
 
-const CASHBACK_RATE = 0.02 // 2% cashback
 
 const router = Router()
 
@@ -118,13 +117,17 @@ router.post('/', async (req, res, next) => {
       return sum + getDiscountedPrice(item.menuItemId, base) * item.quantity
     }, 0)
 
-    // Apply cashback discount
+    // Fetch restaurant cashback config
+    const restaurant = await prisma.restaurant.findUnique({
+      where: { id: data.restaurantId },
+      select: { cashbackEnabled: true, cashbackRate: true },
+    })
+    const cashbackEnabled = restaurant?.cashbackEnabled ?? false
+
+    // Apply cashback discount (only if restaurant allows it)
     let cashbackUsed = 0
-    if (data.useCashback && customer && customer.cashback > 0) {
+    if (cashbackEnabled && data.useCashback && customer && customer.cashback > 0) {
       cashbackUsed = Math.min(customer.cashback, subtotal)
-      if (cashbackUsed < customer.cashback) {
-        // deduct used cashback from customer
-      }
     }
     const tip = parseFloat((data.tip ?? 0).toFixed(2))
     const total = parseFloat(Math.max(0, subtotal - cashbackUsed + tip).toFixed(2))
@@ -215,7 +218,7 @@ router.get('/active', async (req, res, next) => {
     }
 
     const order = await prisma.order.findFirst({
-      where: where as Parameters<typeof prisma.order.findFirst>[0]['where'],
+      where: where as import('@prisma/client').Prisma.OrderWhereInput,
       orderBy: { createdAt: 'desc' },
       include: {
         items: { include: { menuItem: true } },
@@ -368,7 +371,7 @@ router.post('/:orderId/payment', async (req, res, next) => {
 
     const order = await prisma.order.findUnique({
       where: { id: req.params.orderId },
-      include: { payment: true },
+      include: { payment: true, restaurant: { select: { cashbackEnabled: true, cashbackRate: true } } },
     })
 
     if (!order) {
@@ -420,9 +423,11 @@ router.post('/:orderId/payment', async (req, res, next) => {
       include: { splits: true },
     })
 
-    // Calculate and credit cashback to customer (only when fully paid)
-    const cashbackEarned = isFullyPaid
-      ? parseFloat((orderTotalWithTip * CASHBACK_RATE).toFixed(2))
+    // Calculate and credit cashback to customer (only when fully paid and restaurant has cashback enabled)
+    const restaurantCashbackEnabled = order.restaurant?.cashbackEnabled ?? false
+    const restaurantCashbackRate = order.restaurant?.cashbackRate ?? 0
+    const cashbackEarned = (isFullyPaid && restaurantCashbackEnabled && restaurantCashbackRate > 0)
+      ? parseFloat((orderTotalWithTip * restaurantCashbackRate).toFixed(2))
       : 0
 
     await prisma.order.update({
@@ -449,6 +454,225 @@ router.post('/:orderId/payment', async (req, res, next) => {
   } catch (err) {
     next(err)
   }
+})
+
+// Public - get bill summary for a table (only DELIVERED order items)
+router.get('/table/:tableId/bill', async (req, res, next) => {
+  try {
+    const { tableId } = req.params
+
+    const table = await prisma.table.findUnique({
+      where: { id: tableId },
+      select: { id: true, number: true, label: true, restaurantId: true, tableStatus: true },
+    })
+    if (!table) return res.status(404).json({ error: 'Mesa não encontrada' })
+
+    const orders = await prisma.order.findMany({
+      where: {
+        tableId,
+        status: 'DELIVERED',
+        paymentStatus: { not: 'PAID' },
+      },
+      include: {
+        items: { include: { menuItem: { select: { id: true, name: true } } } },
+        payment: true,
+      },
+      orderBy: { createdAt: 'asc' },
+    })
+
+    // Also fetch in-progress orders so frontend can show them as "pending delivery"
+    const inProgressOrders = await prisma.order.findMany({
+      where: {
+        tableId,
+        status: { in: ['PENDING', 'PREPARING', 'READY'] },
+      },
+      include: {
+        items: { include: { menuItem: { select: { id: true, name: true } } } },
+      },
+      orderBy: { createdAt: 'asc' },
+    })
+
+    // Group delivered items by menuItemId
+    const itemMap = new Map<string, { name: string; quantity: number; unitPrice: number; total: number }>()
+    for (const order of orders) {
+      for (const item of order.items) {
+        const key = `${item.menuItemId}:${item.price}`
+        const existing = itemMap.get(key)
+        if (existing) {
+          existing.quantity += item.quantity
+          existing.total += item.price * item.quantity
+        } else {
+          itemMap.set(key, {
+            name: item.menuItem?.name ?? 'Item',
+            quantity: item.quantity,
+            unitPrice: item.price,
+            total: item.price * item.quantity,
+          })
+        }
+      }
+    }
+
+    const items = Array.from(itemMap.entries()).map(([key, v]) => ({
+      menuItemId: key.split(':')[0],
+      name: v.name,
+      quantity: v.quantity,
+      unitPrice: v.unitPrice,
+      total: v.total,
+    }))
+
+    const subtotal = parseFloat(items.reduce((s, i) => s + i.total, 0).toFixed(2))
+    const billRequested = orders.some((o) => o.billRequested) || table.tableStatus === 'BILL_REQUESTED'
+
+    return res.json({
+      tableId,
+      tableNumber: table.number,
+      tableLabel: table.label,
+      orders,
+      inProgressOrders,
+      items,
+      subtotal,
+      tip: 0,
+      total: subtotal,
+      billRequested,
+    })
+  } catch (err) { next(err) }
+})
+
+// Public - customer requests the bill (notifies restaurant)
+router.post('/table/:tableId/bill-request', async (req, res, next) => {
+  try {
+    const { tableId } = req.params
+    const io: SocketServer = req.app.get('io')
+
+    const table = await prisma.table.findUnique({
+      where: { id: tableId },
+      select: { id: true, number: true, label: true, restaurantId: true },
+    })
+    if (!table) return res.status(404).json({ error: 'Mesa não encontrada' })
+
+    await prisma.table.update({
+      where: { id: tableId },
+      data: { tableStatus: 'BILL_REQUESTED' },
+    })
+
+    // Mark all active orders for this table as billRequested
+    await prisma.order.updateMany({
+      where: { tableId, status: { in: ['PENDING', 'PREPARING', 'READY', 'DELIVERED'] }, paymentStatus: { not: 'PAID' } },
+      data: { billRequested: true },
+    })
+
+    const payload = {
+      tableId,
+      tableNumber: table.number,
+      tableLabel: table.label,
+    }
+    io.to(`restaurant:${table.restaurantId}`).emit(SOCKET_EVENTS.TABLE_BILL_REQUESTED, payload)
+
+    return res.json({ success: true, ...payload })
+  } catch (err) { next(err) }
+})
+
+// Public - close the bill for a table (pay all delivered orders)
+router.post('/table/:tableId/checkout', async (req, res, next) => {
+  try {
+    const { tableId } = req.params
+    const io: SocketServer = req.app.get('io')
+
+    const checkoutSchema = z.object({
+      method: z.enum(['CREDIT_CARD', 'DEBIT_CARD', 'PIX', 'CASH']),
+      tip: z.number().min(0).optional().default(0),
+    })
+    const data = checkoutSchema.parse(req.body)
+
+    // Resolve customer from token (optional, for cashback)
+    let customer: { id: string; cashback: number } | null = null
+    const authHeader = req.headers.authorization
+    if (authHeader?.startsWith('Bearer ')) {
+      try {
+        const payload = verifyCustomerToken(authHeader.slice(7))
+        customer = await prisma.customer.findUnique({
+          where: { id: payload.customerId },
+          select: { id: true, cashback: true },
+        })
+      } catch { /* guest */ }
+    }
+
+    const table = await prisma.table.findUnique({
+      where: { id: tableId },
+      select: { id: true, number: true, restaurantId: true, restaurant: { select: { cashbackEnabled: true, cashbackRate: true } } },
+    })
+    if (!table) return res.status(404).json({ error: 'Mesa não encontrada' })
+
+    const orders = await prisma.order.findMany({
+      where: { tableId, status: 'DELIVERED', paymentStatus: { not: 'PAID' }, payment: { is: null } },
+      include: { items: true },
+    })
+
+    if (orders.length === 0) {
+      return res.status(400).json({ error: 'Nenhum pedido entregue sem pagamento encontrado' })
+    }
+
+    const subtotal = parseFloat(orders.reduce((s, o) => {
+      return s + o.items.reduce((is, i) => is + i.price * i.quantity, 0)
+    }, 0).toFixed(2))
+
+    const tip = parseFloat((data.tip ?? 0).toFixed(2))
+    const total = parseFloat((subtotal + tip).toFixed(2))
+
+    const cashbackEnabled = table.restaurant?.cashbackEnabled ?? false
+    const cashbackRate = table.restaurant?.cashbackRate ?? 0
+    const cashbackEarned = (cashbackEnabled && cashbackRate > 0 && customer)
+      ? parseFloat((total * cashbackRate).toFixed(2))
+      : 0
+
+    // Create one payment record per order and mark them PAID
+    for (const order of orders) {
+      const orderSubtotal = parseFloat(order.items.reduce((s, i) => s + i.price * i.quantity, 0).toFixed(2))
+      // Distribute tip proportionally
+      const orderTip = orders.length === 1 ? tip : parseFloat(((orderSubtotal / subtotal) * tip).toFixed(2))
+      const orderTotal = parseFloat((orderSubtotal + orderTip).toFixed(2))
+
+      await prisma.payment.create({
+        data: {
+          orderId: order.id,
+          method: data.method,
+          amount: orderTotal,
+          status: 'COMPLETED',
+        },
+      })
+
+      await prisma.order.update({
+        where: { id: order.id },
+        data: {
+          paymentStatus: 'PAID',
+          tip: orderTip,
+          total: orderTotal,
+          cashbackEarned,
+        },
+      })
+    }
+
+    // Credit cashback
+    if (customer && cashbackEarned > 0) {
+      await prisma.customer.update({
+        where: { id: customer.id },
+        data: { cashback: { increment: cashbackEarned } },
+      })
+    }
+
+    // Free the table
+    await prisma.table.update({
+      where: { id: tableId },
+      data: { tableStatus: 'FREE' },
+    })
+
+    io.to(`restaurant:${table.restaurantId}`).emit(SOCKET_EVENTS.TABLE_BILL_CLOSED, {
+      tableId,
+      tableNumber: table.number,
+    })
+
+    return res.json({ success: true, subtotal, tip, total, cashbackEarned })
+  } catch (err) { next(err) }
 })
 
 export default router
