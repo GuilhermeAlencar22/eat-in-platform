@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import { prisma } from '../lib/prisma'
 import { requireAuth } from '../middleware/auth'
+import { toNum, round2 } from '../lib/decimal'
 
 const router = Router()
 
@@ -50,8 +51,8 @@ router.get('/stats', requireAuth, async (req, res, next) => {
       }),
     ])
 
-    const todayRevenue = paidOrders.reduce((sum, o) => sum + o.total, 0)
-    const averageTicket = paidOrders.length > 0 ? todayRevenue / paidOrders.length : 0
+    const todayRevenue = round2(paidOrders.reduce((sum, o) => sum + toNum(o.total), 0))
+    const averageTicket = paidOrders.length > 0 ? round2(todayRevenue / paidOrders.length) : 0
 
     // Revenue by hour (only PAID orders)
     const revenueByHour = Array.from({ length: 24 }, (_, hour) => {
@@ -60,23 +61,27 @@ router.get('/stats', requireAuth, async (req, res, next) => {
       )
       return {
         hour,
-        revenue: hourOrders.reduce((sum, o) => sum + o.total, 0),
+        revenue: round2(hourOrders.reduce((sum, o) => sum + toNum(o.total), 0)),
       }
     })
 
-    // Top items
+    // Top items — use nameSnapshot as fallback for deleted items
     const itemCountMap = new Map<string, { name: string; quantity: number; revenue: number }>()
     for (const order of todayOrders) {
       for (const item of order.items) {
-        const existing = itemCountMap.get(item.menuItemId)
+        const itemName = item.menuItem?.name ?? item.nameSnapshot
+        if (!itemName) continue
+        const key = item.menuItemId ?? `snap:${item.nameSnapshot}`
+        const itemPrice = toNum(item.price)
+        const existing = itemCountMap.get(key)
         if (existing) {
           existing.quantity += item.quantity
-          existing.revenue += item.price * item.quantity
+          existing.revenue += itemPrice * item.quantity
         } else {
-          itemCountMap.set(item.menuItemId, {
-            name: item.menuItem.name,
+          itemCountMap.set(key, {
+            name: itemName,
             quantity: item.quantity,
-            revenue: item.price * item.quantity,
+            revenue: itemPrice * item.quantity,
           })
         }
       }
@@ -109,7 +114,7 @@ router.get('/orders/recent', requireAuth, async (req, res, next) => {
       include: {
         items: { include: { menuItem: true } },
         table: true,
-        payment: true,
+        payments: true,
       },
       orderBy: { createdAt: 'desc' },
       take: 20,

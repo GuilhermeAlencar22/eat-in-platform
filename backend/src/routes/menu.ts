@@ -2,6 +2,7 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { prisma } from '../lib/prisma'
 import { requireAuth } from '../middleware/auth'
+import { deleteFromCloudinary } from '../lib/cloudinary'
 
 const router = Router()
 
@@ -97,6 +98,10 @@ router.put('/manage/items/:id', requireAuth, async (req, res, next) => {
       })
       if (!cat) return res.status(404).json({ error: 'Categoria não encontrada' })
     }
+    // Deleta imagem antiga no Cloudinary se foi substituída
+    if (data.image !== undefined && data.image !== item.image && item.image) {
+      await deleteFromCloudinary(item.image)
+    }
     const updated = await prisma.menuItem.update({ where: { id: item.id }, data })
     return res.json(updated)
   } catch (err) { next(err) }
@@ -109,6 +114,7 @@ router.delete('/manage/items/:id', requireAuth, async (req, res, next) => {
     })
     if (!item) return res.status(404).json({ error: 'Item não encontrado' })
     await prisma.menuItem.delete({ where: { id: item.id } })
+    if (item.image) await deleteFromCloudinary(item.image)
     return res.status(204).end()
   } catch (err) { next(err) }
 })

@@ -1,12 +1,23 @@
 node_modules/
-.env
-.env.local
 dist/
 .next/
 build/
+
+# Environment files — never commit secrets
+.env
+.env.local
+.env.*.local
+
+# Logs
 *.log
+npm-debug.log*
+
+# OS
 .DS_Store
-prisma/migrations/
+
+# Local uploads (use Cloudinary in production)
+backend/public/uploads/
+
 # macOS duplicates (e.g. "file 2.json")
 * 2.*
 * 2/

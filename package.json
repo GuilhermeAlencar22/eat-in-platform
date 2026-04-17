@@ -8,12 +8,12 @@
     "packages/*"
   ],
   "scripts": {
-    "dev": "concurrently \"npm run dev --workspace=backend\" \"npm run dev --workspace=frontend\"",
-    "build": "npm run build --workspace=packages/shared && npm run build --workspace=backend && npm run build --workspace=frontend",
-    "db:push": "npm run db:push --workspace=backend",
-    "db:seed": "npm run db:seed --workspace=backend",
-    "db:studio": "npm run db:studio --workspace=backend",
-    "db:generate": "npm run db:generate --workspace=backend"
+    "dev": "concurrently \"npm run --workspace=backend dev\" \"npm run --workspace=frontend dev\"",
+    "build": "npm run --workspace=packages/shared build && npm run --workspace=backend build && npm run --workspace=frontend build",
+    "db:push": "npm run --workspace=backend db:push",
+    "db:seed": "npm run --workspace=backend db:seed",
+    "db:studio": "npm run --workspace=backend db:studio",
+    "db:generate": "npm run --workspace=backend db:generate"
   },
   "devDependencies": {
     "@types/react": "^19.2.14",

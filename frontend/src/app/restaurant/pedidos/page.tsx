@@ -399,9 +399,9 @@ function OrderRow({
                     <p className={cn('text-xs font-medium', isPaid ? 'text-emerald-400' : 'text-amber-400')}>
                       {isPaid ? 'Pago' : 'Parcialmente pago'}
                     </p>
-                    {order.payment && (
+                    {order.payments?.[0] && (
                       <p className={cn('text-xs font-bold', isPaid ? 'text-emerald-400' : 'text-amber-400')}>
-                        {formatCurrency(order.payment.amount)}
+                        {formatCurrency(order.payments[0].amount)}
                         {isPartial && ` / ${formatCurrency(order.total)}`}
                       </p>
                     )}

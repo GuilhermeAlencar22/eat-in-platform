@@ -1,5 +1,6 @@
 export type OrderStatus = 'PENDING' | 'PREPARING' | 'READY' | 'DELIVERED' | 'CANCELLED'
 export type OrderPaymentStatus = 'AWAITING_PAYMENT' | 'PARTIALLY_PAID' | 'PAID'
+export type OrderType = 'TABLE' | 'DELIVERY'
 export type StaffRole = 'OWNER' | 'MANAGER' | 'WAITER' | 'KITCHEN'
 export type PaymentMethod = 'CREDIT_CARD' | 'DEBIT_CARD' | 'PIX' | 'CASH'
 export type PaymentStatus = 'PENDING' | 'COMPLETED' | 'FAILED'
@@ -78,7 +79,7 @@ export interface MenuItem {
 export interface Order {
   id: string
   number: number
-  tableId: string
+  tableId: string | null
   table?: Table
   restaurantId: string
   items: OrderItem[]
@@ -90,8 +91,8 @@ export interface Order {
   customerName: string | null
   cashbackUsed: number
   cashbackEarned: number
-  payment?: Payment | null
-  orderType?: string
+  payments?: Payment[]
+  orderType?: OrderType
   createdAt: Date
   updatedAt: Date
 }
@@ -99,10 +100,12 @@ export interface Order {
 export interface OrderItem {
   id: string
   orderId: string
-  menuItemId: string
-  menuItem?: MenuItem
+  menuItemId: string | null
+  menuItem?: MenuItem | null
   quantity: number
   price: number
+  nameSnapshot: string
+  priceSnapshot: number
   notes: string | null
 }
 

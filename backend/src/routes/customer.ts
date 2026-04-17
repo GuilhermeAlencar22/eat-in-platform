@@ -1,8 +1,9 @@
-import { Router, Request, Response, NextFunction } from 'express'
+import { Router } from 'express'
 import bcrypt from 'bcryptjs'
 import { z } from 'zod'
 import { prisma } from '../lib/prisma'
-import { signCustomerToken, verifyCustomerToken } from '../lib/jwt'
+import { signCustomerToken } from '../lib/jwt'
+import { requireCustomer } from '../middleware/auth'
 
 const router = Router()
 
@@ -17,18 +18,6 @@ const loginSchema = z.object({
   email: z.string().email(),
   password: z.string().min(1),
 })
-
-function requireCustomer(req: Request, res: Response, next: NextFunction) {
-  const auth = req.headers.authorization
-  if (!auth?.startsWith('Bearer ')) return res.status(401).json({ error: 'Não autenticado' })
-  try {
-    const payload = verifyCustomerToken(auth.slice(7))
-    ;(req as any).customerId = payload.customerId
-    next()
-  } catch {
-    return res.status(401).json({ error: 'Token inválido' })
-  }
-}
 
 // POST /api/customer/register
 router.post('/register', async (req, res, next) => {
@@ -69,7 +58,7 @@ router.post('/login', async (req, res, next) => {
 // GET /api/customer/me
 router.get('/me', requireCustomer, async (req, res, next) => {
   try {
-    const customerId = (req as any).customerId as string
+    const customerId = req.customer!.customerId
     const customer = await prisma.customer.findUnique({
       where: { id: customerId },
       include: {
@@ -79,7 +68,7 @@ router.get('/me', requireCustomer, async (req, res, next) => {
           include: {
             items: { include: { menuItem: true } },
             table: true,
-            payment: true,
+            payments: true,
           },
         },
       },

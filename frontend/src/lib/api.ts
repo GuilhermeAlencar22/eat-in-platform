@@ -2,7 +2,7 @@ import axios from 'axios'
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001'
 
-/** Resolve a stored image path (e.g. /uploads/uuid.jpg) to a full URL. */
+/** Resolve uma URL de imagem — Cloudinary (https://...) passa direto; caminhos relativos ganham o prefixo da API. */
 export function imgUrl(src?: string | null): string | null {
   if (!src) return null
   return src.startsWith('http') ? src : `${API_URL}${src}`

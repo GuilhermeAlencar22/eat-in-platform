@@ -82,11 +82,13 @@ function ImageUploader({
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
   const [uploading, setUploading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
   const fullUrl = imgUrl(value)
 
   async function handleFile(file: File) {
     setUploading(true)
+    setError(null)
     try {
       const fd = new FormData()
       fd.append('image', file)
@@ -94,6 +96,9 @@ function ImageUploader({
         headers: { 'Content-Type': 'multipart/form-data' },
       })
       onChange(data.url)
+    } catch (err: unknown) {
+      const msg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error ?? 'Falha no upload'
+      setError(msg)
     } finally {
       setUploading(false)
     }

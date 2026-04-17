@@ -2,7 +2,6 @@
 import { env } from './config/env'
 import express from 'express'
 import { createServer } from 'http'
-import path from 'path'
 import { Server as SocketServer } from 'socket.io'
 import cors from 'cors'
 import helmet from 'helmet'
@@ -39,7 +38,6 @@ app.use(helmet({ contentSecurityPolicy: false }))
 app.use(cors({ origin: env.CORS_ORIGIN, credentials: true }))
 app.use(morgan(env.NODE_ENV === 'development' ? 'dev' : 'combined'))
 app.use(express.json())
-app.use('/uploads', express.static(path.join(process.cwd(), 'public/uploads')))
 
 // Routes
 app.use('/api/auth', authRouter)

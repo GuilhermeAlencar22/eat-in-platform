@@ -4,6 +4,7 @@ import { Server as SocketServer } from 'socket.io'
 import { prisma } from '../lib/prisma'
 import { requireAuth } from '../middleware/auth'
 import { SOCKET_EVENTS } from '@eatin/shared'
+import { toNum, round2 } from '../lib/decimal'
 
 const router = Router()
 
@@ -54,7 +55,7 @@ router.get('/:tableId', requireAuth, async (req, res, next) => {
         orders: {
           orderBy: { createdAt: 'desc' },
           take: 10,
-          include: { items: { include: { menuItem: true } }, payment: true },
+          include: { items: { include: { menuItem: true } }, payments: true },
         },
       },
     })
@@ -137,17 +138,18 @@ router.get('/:tableId/bill', requireAuth, async (req, res, next) => {
     const itemMap = new Map<string, { name: string; quantity: number; unitPrice: number; total: number }>()
     for (const order of deliveredOrders) {
       for (const item of order.items) {
-        const key = `${item.menuItemId}:${item.price}`
+        const itemPrice = toNum(item.price)
+        const key = `${item.menuItemId}:${itemPrice}`
         const existing = itemMap.get(key)
         if (existing) {
           existing.quantity += item.quantity
-          existing.total += item.price * item.quantity
+          existing.total += itemPrice * item.quantity
         } else {
           itemMap.set(key, {
-            name: item.menuItem?.name ?? 'Item removido',
+            name: item.nameSnapshot ?? item.menuItem?.name ?? 'Item removido',
             quantity: item.quantity,
-            unitPrice: item.price,
-            total: item.price * item.quantity,
+            unitPrice: itemPrice,
+            total: itemPrice * item.quantity,
           })
         }
       }
@@ -161,7 +163,7 @@ router.get('/:tableId/bill', requireAuth, async (req, res, next) => {
       total: v.total,
     }))
 
-    const subtotal = parseFloat(items.reduce((s, i) => s + i.total, 0).toFixed(2))
+    const subtotal = round2(items.reduce((s, i) => s + i.total, 0))
 
     return res.json({
       tableId: table.id,
@@ -192,23 +194,25 @@ router.post('/:tableId/close-bill', requireAuth, async (req, res, next) => {
     if (!table) return res.status(404).json({ error: 'Mesa não encontrada' })
 
     const orders = await prisma.order.findMany({
-      where: { tableId: table.id, status: 'DELIVERED', paymentStatus: { not: 'PAID' }, payment: { is: null } },
-      include: { items: true },
+      where: { tableId: table.id, status: 'DELIVERED', paymentStatus: { not: 'PAID' } },
+      include: { items: true, payments: true },
     })
 
-    if (orders.length === 0) {
+    const unpaidOrders = orders.filter((o) => !o.payments.some((p) => p.status === 'COMPLETED'))
+
+    if (unpaidOrders.length === 0) {
       return res.status(400).json({ error: 'Nenhum pedido entregue sem pagamento encontrado' })
     }
 
-    const subtotal = parseFloat(orders.reduce((s, o) =>
-      s + o.items.reduce((is, i) => is + i.price * i.quantity, 0), 0).toFixed(2))
-    const tipAmount = parseFloat((tip ?? 0).toFixed(2))
-    const total = parseFloat((subtotal + tipAmount).toFixed(2))
+    const subtotal = round2(unpaidOrders.reduce((s, o) =>
+      s + o.items.reduce((is, i) => is + toNum(i.price) * i.quantity, 0), 0))
+    const tipAmount = round2(tip ?? 0)
+    const total = round2(subtotal + tipAmount)
 
-    for (const order of orders) {
-      const orderSubtotal = parseFloat(order.items.reduce((s, i) => s + i.price * i.quantity, 0).toFixed(2))
-      const orderTip = orders.length === 1 ? tipAmount : parseFloat(((orderSubtotal / subtotal) * tipAmount).toFixed(2))
-      const orderTotal = parseFloat((orderSubtotal + orderTip).toFixed(2))
+    for (const order of unpaidOrders) {
+      const orderSubtotal = round2(order.items.reduce((s, i) => s + toNum(i.price) * i.quantity, 0))
+      const orderTip = unpaidOrders.length === 1 ? tipAmount : round2((orderSubtotal / subtotal) * tipAmount)
+      const orderTotal = round2(orderSubtotal + orderTip)
 
       await prisma.payment.create({
         data: { orderId: order.id, method, amount: orderTotal, status: 'COMPLETED' },

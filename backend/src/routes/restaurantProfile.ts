@@ -2,6 +2,7 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { prisma } from '../lib/prisma'
 import { requireAuth } from '../middleware/auth'
+import { deleteFromCloudinary } from '../lib/cloudinary'
 
 const router = Router()
 
@@ -58,6 +59,21 @@ const profileSchema = z.object({
 router.put('/profile', requireAuth, async (req, res, next) => {
   try {
     const data = profileSchema.parse(req.body)
+
+    // Deleta imagens antigas no Cloudinary se foram substituídas
+    const current = await prisma.restaurant.findUnique({
+      where: { id: req.staff!.restaurantId },
+      select: { logo: true, coverImage: true },
+    })
+    if (current) {
+      if (data.logo !== undefined && data.logo !== current.logo && current.logo) {
+        await deleteFromCloudinary(current.logo)
+      }
+      if (data.coverImage !== undefined && data.coverImage !== current.coverImage && current.coverImage) {
+        await deleteFromCloudinary(current.coverImage)
+      }
+    }
+
     const restaurant = await prisma.restaurant.update({
       where: { id: req.staff!.restaurantId },
       data,

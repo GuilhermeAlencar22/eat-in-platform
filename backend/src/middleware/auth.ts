@@ -1,10 +1,11 @@
 import { Request, Response, NextFunction } from 'express'
-import { verifyToken, JwtPayload } from '../lib/jwt'
+import { verifyToken, verifyCustomerToken, JwtPayload, CustomerJwtPayload } from '../lib/jwt'
 
 declare global {
   namespace Express {
     interface Request {
       staff?: JwtPayload
+      customer?: CustomerJwtPayload
     }
   }
 }
@@ -20,6 +21,10 @@ export function requireAuth(req: Request, res: Response, next: NextFunction) {
 
   try {
     const payload = verifyToken(token)
+    // Reject customer tokens — they share the same JWT_SECRET but must not access staff routes
+    if ((payload as unknown as { type?: string }).type === 'customer') {
+      return res.status(401).json({ error: 'Token inválido' })
+    }
     req.staff = payload
     next()
   } catch {
@@ -38,5 +43,19 @@ export function requireRole(...roles: string[]) {
     }
 
     next()
+  }
+}
+
+export function requireCustomer(req: Request, res: Response, next: NextFunction) {
+  const authHeader = req.headers.authorization
+  if (!authHeader?.startsWith('Bearer ')) {
+    return res.status(401).json({ error: 'Não autenticado' })
+  }
+  try {
+    const payload = verifyCustomerToken(authHeader.slice(7))
+    req.customer = payload
+    next()
+  } catch {
+    return res.status(401).json({ error: 'Token inválido' })
   }
 }

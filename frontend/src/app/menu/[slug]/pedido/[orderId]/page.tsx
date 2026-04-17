@@ -362,9 +362,9 @@ export default function OrderPage({ params }: OrderPageProps) {
                   {isPartiallyPaid ? 'Conta parcialmente paga' : 'Pagamento'}
                 </p>
                 <p className="text-xs text-gray-400 mt-0.5">Total: {formatCurrency(order.total)}</p>
-                {isPartiallyPaid && order.payment && (
+                {isPartiallyPaid && order.payments?.[0] && (
                   <p className="text-xs text-amber-600 font-medium mt-0.5">
-                    Pago: {formatCurrency(order.payment.amount)} • Restante: {formatCurrency(order.total - order.payment.amount)}
+                    Pago: {formatCurrency(order.payments[0].amount)} • Restante: {formatCurrency(order.total - order.payments[0].amount)}
                   </p>
                 )}
               </div>
@@ -382,11 +382,11 @@ export default function OrderPage({ params }: OrderPageProps) {
               <div>
                 <p className="font-bold text-emerald-800 text-sm">Pagamento confirmado</p>
                 <p className="text-xs text-emerald-600 mt-0.5">
-                  {order.payment?.method === 'PIX' && 'Pago via Pix'}
-                  {order.payment?.method === 'CREDIT_CARD' && 'Pago no cartão de crédito'}
-                  {order.payment?.method === 'DEBIT_CARD' && 'Pago no cartão de débito'}
-                  {order.payment?.method === 'CASH' && 'Pago em dinheiro'}
-                  {' • '}{formatCurrency(order.payment?.amount ?? 0)}
+                  {order.payments?.[0]?.method === 'PIX' && 'Pago via Pix'}
+                  {order.payments?.[0]?.method === 'CREDIT_CARD' && 'Pago no cartão de crédito'}
+                  {order.payments?.[0]?.method === 'DEBIT_CARD' && 'Pago no cartão de débito'}
+                  {order.payments?.[0]?.method === 'CASH' && 'Pago em dinheiro'}
+                  {' • '}{formatCurrency(order.payments?.[0]?.amount ?? 0)}
                   {tip != null && tip > 0 && ` (incl. gorjeta ${formatCurrency(tip)})`}
                 </p>
               </div>
