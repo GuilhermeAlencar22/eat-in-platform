@@ -103,6 +103,18 @@ export default function OrdersPage() {
     }
   }
 
+  async function markDeliveryPaid(orderId: string) {
+    setUpdatingId(orderId)
+    try {
+      await api.patch(`/kitchen/orders/${orderId}/mark-paid`, { method: 'CASH' })
+      toast.success('Pedido marcado como pago')
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error ?? 'Erro ao marcar como pago')
+    } finally {
+      setUpdatingId(null)
+    }
+  }
+
   async function updateStatus(orderId: string, status: OrderStatus) {
     setUpdatingId(orderId)
     try {
@@ -237,6 +249,7 @@ export default function OrdersPage() {
                   expanded={expandedId === order.id}
                   onToggle={() => setExpandedId(expandedId === order.id ? null : order.id)}
                   onStatusChange={updateStatus}
+                  onMarkPaid={markDeliveryPaid}
                   updating={updatingId === order.id}
                 />
               ))}
@@ -253,16 +266,21 @@ function OrderRow({
   expanded,
   onToggle,
   onStatusChange,
+  onMarkPaid,
   updating,
 }: {
   order: Order
   expanded: boolean
   onToggle: () => void
   onStatusChange: (id: string, status: OrderStatus) => void
+  onMarkPaid: (id: string) => void
   updating: boolean
 }) {
   const elapsed = minutesSince(order.createdAt)
   const isActive = ['PENDING', 'PREPARING', 'READY'].includes(order.status)
+
+  const isDelivery = order.orderType === 'DELIVERY'
+  const isPaid = (order as any).paymentStatus === 'PAID'
 
   const AVAILABLE_TRANSITIONS: Partial<Record<OrderStatus, { status: OrderStatus; label: string; color: string }[]>> = {
     PENDING: [
@@ -273,9 +291,12 @@ function OrderRow({
       { status: 'READY', label: 'Marcar pronto', color: 'bg-emerald-500 hover:bg-emerald-600' },
       { status: 'CANCELLED', label: 'Cancelar', color: 'bg-red-500/20 hover:bg-red-500/30 text-red-400 border border-red-500/20' },
     ],
-    READY: [
-      { status: 'DELIVERED', label: 'Marcar entregue', color: 'bg-gray-600 hover:bg-gray-500' },
-    ],
+    READY: isDelivery
+      ? (isPaid
+          ? [{ status: 'DELIVERED', label: 'Marcar entregue', color: 'bg-gray-600 hover:bg-gray-500' }]
+          : [] // no transition until paid — use mark-paid button instead
+        )
+      : [{ status: 'DELIVERED', label: 'Marcar entregue', color: 'bg-gray-600 hover:bg-gray-500' }],
   }
 
   const transitions = AVAILABLE_TRANSITIONS[order.status as OrderStatus] ?? []
@@ -410,23 +431,31 @@ function OrderRow({
               })()}
 
               {/* Actions */}
-              {transitions.length > 0 && (
-                <div className="flex gap-2">
-                  {transitions.map((t) => (
-                    <button
-                      key={t.status}
-                      onClick={() => onStatusChange(order.id, t.status)}
-                      disabled={updating}
-                      className={cn(
-                        'flex-1 py-2.5 rounded-xl text-sm font-bold transition-all text-white disabled:opacity-50',
-                        t.color
-                      )}
-                    >
-                      {updating ? '...' : t.label}
-                    </button>
-                  ))}
-                </div>
-              )}
+              <div className="flex gap-2 flex-wrap">
+                {/* Delivery: mark as paid button when READY and not yet paid */}
+                {isDelivery && order.status === 'READY' && !isPaid && (
+                  <button
+                    onClick={() => onMarkPaid(order.id)}
+                    disabled={updating}
+                    className="flex-1 py-2.5 rounded-xl text-sm font-bold transition-all bg-emerald-500 hover:bg-emerald-600 text-white disabled:opacity-50"
+                  >
+                    {updating ? '...' : 'Marcar como pago'}
+                  </button>
+                )}
+                {transitions.map((t) => (
+                  <button
+                    key={t.status}
+                    onClick={() => onStatusChange(order.id, t.status)}
+                    disabled={updating}
+                    className={cn(
+                      'flex-1 py-2.5 rounded-xl text-sm font-bold transition-all text-white disabled:opacity-50',
+                      t.color
+                    )}
+                  >
+                    {updating ? '...' : t.label}
+                  </button>
+                ))}
+              </div>
             </div>
           </motion.div>
         )}

@@ -1,4 +1,17 @@
 export type OrderStatus = 'PENDING' | 'PREPARING' | 'READY' | 'DELIVERED' | 'CANCELLED'
+export type WaiterCallType = 'GENERAL' | 'BILL' | 'HELP'
+export type WaiterCallStatus = 'PENDING' | 'IN_PROGRESS' | 'RESOLVED' | 'CANCELLED'
+
+export interface WaiterCall {
+  id: string
+  tableId: string
+  tableNumber: number | null
+  tableLabel: string | null
+  type: WaiterCallType
+  status: WaiterCallStatus
+  createdAt: string
+  updatedAt: string
+}
 export type OrderPaymentStatus = 'AWAITING_PAYMENT' | 'PARTIALLY_PAID' | 'PAID'
 export type OrderType = 'TABLE' | 'DELIVERY'
 export type StaffRole = 'OWNER' | 'MANAGER' | 'WAITER' | 'KITCHEN'
@@ -19,6 +32,7 @@ export interface Restaurant {
   isOpen: boolean
   cashbackEnabled: boolean
   cashbackRate: number
+  cashbackExpiryDays: number | null
   createdAt: Date
   updatedAt: Date
 }
@@ -46,6 +60,7 @@ export interface BillSummary {
   tableId: string
   tableNumber: number
   tableLabel: string | null
+  restaurantId: string
   orders: Order[]
   inProgressOrders: Order[]
   items: BillItem[]
@@ -91,6 +106,11 @@ export interface Order {
   customerName: string | null
   cashbackUsed: number
   cashbackEarned: number
+  deliveryStreet?: string | null
+  deliveryNumber?: string | null
+  deliveryComplement?: string | null
+  deliveryZipCode?: string | null
+  deliveryReference?: string | null
   payments?: Payment[]
   orderType?: OrderType
   createdAt: Date
@@ -159,6 +179,11 @@ export interface Customer {
   email: string
   phone?: string | null
   cashback: number
+  deliveryStreet?: string | null
+  deliveryNumber?: string | null
+  deliveryComplement?: string | null
+  deliveryZipCode?: string | null
+  deliveryReference?: string | null
   createdAt?: Date
 }
 

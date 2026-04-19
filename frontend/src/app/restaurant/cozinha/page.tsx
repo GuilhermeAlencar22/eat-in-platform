@@ -1,12 +1,12 @@
 'use client'
 
 import { useEffect, useState, useCallback } from 'react'
-import { Clock, ChefHat, Package, CheckCircle, RefreshCw } from 'lucide-react'
+import { Clock, ChefHat, Package, CheckCircle2, RefreshCw, MapPin, Truck, BellRing, X } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { api } from '@/lib/api'
 import { connectSocket } from '@/lib/socket'
 import { SOCKET_EVENTS } from '@eatin/shared'
-import type { Order, OrderStatus } from '@eatin/shared'
+import type { Order, OrderStatus, WaiterCall } from '@eatin/shared'
 import { useAuthStore } from '@/store/auth'
 import { RestaurantLayout } from '@/components/restaurant/RestaurantLayout'
 import { formatTime, minutesSince } from '@/lib/utils'
@@ -38,6 +38,14 @@ const COLUMNS: { status: OrderStatus; label: string; icon: typeof Clock; color: 
     bg: 'bg-emerald-400/10',
     border: 'border-emerald-400/20',
   },
+  {
+    status: 'DELIVERED',
+    label: 'Entregue',
+    icon: CheckCircle2,
+    color: 'text-gray-400',
+    bg: 'bg-gray-100',
+    border: 'border-gray-200',
+  },
 ]
 
 const NEXT_STATUS: Partial<Record<OrderStatus, OrderStatus>> = {
@@ -52,16 +60,28 @@ const STATUS_ACTION_LABEL: Partial<Record<OrderStatus, string>> = {
   READY: 'Marcar entregue',
 }
 
+const WAITER_CALL_TYPE_LABEL: Record<string, string> = {
+  GENERAL: 'Chamada geral',
+  BILL: 'Pedir conta',
+  HELP: 'Precisa de ajuda',
+}
+
 export default function KitchenPage() {
   const [orders, setOrders] = useState<Order[]>([])
+  const [waiterCalls, setWaiterCalls] = useState<WaiterCall[]>([])
   const [loading, setLoading] = useState(true)
   const [updatingId, setUpdatingId] = useState<string | null>(null)
+  const [updatingCallId, setUpdatingCallId] = useState<string | null>(null)
   const { user } = useAuthStore()
 
   const fetchOrders = useCallback(async () => {
     try {
-      const { data } = await api.get('/kitchen/orders')
-      setOrders(data)
+      const [ordersRes, callsRes] = await Promise.all([
+        api.get('/kitchen/orders'),
+        api.get('/kitchen/waiter-calls'),
+      ])
+      setOrders(ordersRes.data)
+      setWaiterCalls(callsRes.data)
     } catch {
       toast.error('Erro ao carregar pedidos')
     } finally {
@@ -88,21 +108,69 @@ export default function KitchenPage() {
       })
     })
 
-    socket.on(SOCKET_EVENTS.ORDER_STATUS_UPDATED, ({ orderId, status }) => {
-      if (status === 'DELIVERED' || status === 'CANCELLED') {
+    socket.on(SOCKET_EVENTS.ORDER_STATUS_UPDATED, ({ orderId, status, order: updatedOrder }) => {
+      if (status === 'CANCELLED') {
         setOrders((prev) => prev.filter((o) => o.id !== orderId))
       } else {
-        setOrders((prev) =>
-          prev.map((o) => (o.id === orderId ? { ...o, status } : o))
-        )
+        setOrders((prev) => {
+          const exists = prev.find((o) => o.id === orderId)
+          if (exists) return prev.map((o) => (o.id === orderId ? { ...o, status } : o))
+          if (updatedOrder) return [updatedOrder, ...prev]
+          return prev
+        })
       }
+    })
+
+    socket.on(SOCKET_EVENTS.CALL_WAITER, (payload) => {
+      setWaiterCalls((prev) => {
+        if (prev.find((c) => c.id === payload.callId)) return prev
+        const newCall: WaiterCall = {
+          id: payload.callId,
+          tableId: payload.tableId,
+          tableNumber: payload.tableNumber,
+          tableLabel: payload.tableLabel ?? null,
+          type: payload.type,
+          status: payload.status,
+          createdAt: payload.createdAt,
+          updatedAt: payload.createdAt,
+        }
+        return [newCall, ...prev]
+      })
+      toast(`Mesa ${payload.tableNumber} chamou o garçom`, { icon: '🔔', duration: 6000 })
+    })
+
+    socket.on(SOCKET_EVENTS.WAITER_CALL_STATUS, ({ callId, status }) => {
+      if (status === 'RESOLVED' || status === 'CANCELLED') {
+        setWaiterCalls((prev) => prev.filter((c) => c.id !== callId))
+      } else {
+        setWaiterCalls((prev) => prev.map((c) => c.id === callId ? { ...c, status } : c))
+      }
+    })
+
+    socket.on(SOCKET_EVENTS.WAITER_CALL_CANCELLED, ({ callId }) => {
+      setWaiterCalls((prev) => prev.filter((c) => c.id !== callId))
     })
 
     return () => {
       socket.off(SOCKET_EVENTS.ORDER_NEW)
       socket.off(SOCKET_EVENTS.ORDER_STATUS_UPDATED)
+      socket.off(SOCKET_EVENTS.CALL_WAITER)
+      socket.off(SOCKET_EVENTS.WAITER_CALL_STATUS)
+      socket.off(SOCKET_EVENTS.WAITER_CALL_CANCELLED)
     }
   }, [fetchOrders, user?.restaurant.id])
+
+  async function updateWaiterCall(callId: string, status: 'IN_PROGRESS' | 'RESOLVED') {
+    setUpdatingCallId(callId)
+    try {
+      await api.patch(`/kitchen/waiter-calls/${callId}`, { status })
+    } catch {
+      toast.error('Erro ao atualizar chamada')
+      fetchOrders()
+    } finally {
+      setUpdatingCallId(null)
+    }
+  }
 
   async function advanceStatus(order: Order) {
     const nextStatus = NEXT_STATUS[order.status as OrderStatus]
@@ -140,6 +208,77 @@ export default function KitchenPage() {
             <RefreshCw size={16} />
           </button>
         </div>
+
+        {/* Waiter Calls */}
+        <AnimatePresence>
+          {waiterCalls.length > 0 && (
+            <motion.div
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: 'auto', opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              className="border-b border-amber-100 bg-amber-50/60 px-4 py-3 flex-shrink-0 overflow-hidden"
+            >
+              <div className="flex items-center gap-2 mb-2">
+                <BellRing size={14} className="text-amber-500" />
+                <span className="text-amber-700 font-bold text-sm">Chamadas de Garçom</span>
+                <span className="ml-auto bg-amber-200 text-amber-800 text-[10px] font-bold px-2 py-0.5 rounded-full">
+                  {waiterCalls.length}
+                </span>
+              </div>
+              <div className="flex gap-2 overflow-x-auto pb-1">
+                <AnimatePresence mode="popLayout">
+                  {waiterCalls.map((call) => (
+                    <motion.div
+                      key={call.id}
+                      layout
+                      initial={{ opacity: 0, scale: 0.9 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.9 }}
+                      className={cn(
+                        'flex-shrink-0 bg-white border rounded-xl px-3 py-2.5 min-w-[160px] flex flex-col gap-1.5',
+                        call.status === 'IN_PROGRESS' ? 'border-blue-300' : 'border-amber-300'
+                      )}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-gray-900 text-sm">
+                          Mesa {call.tableNumber}{call.tableLabel ? ` · ${call.tableLabel}` : ''}
+                        </span>
+                        <span className={cn(
+                          'text-[10px] font-bold px-1.5 py-0.5 rounded-full',
+                          call.status === 'IN_PROGRESS'
+                            ? 'bg-blue-100 text-blue-700'
+                            : 'bg-amber-100 text-amber-700'
+                        )}>
+                          {call.status === 'IN_PROGRESS' ? 'Em atendimento' : 'Pendente'}
+                        </span>
+                      </div>
+                      <p className="text-gray-500 text-xs">{WAITER_CALL_TYPE_LABEL[call.type] ?? call.type}</p>
+                      <p className="text-gray-400 text-[10px]">{formatTime(call.createdAt)}</p>
+                      <div className="flex gap-1.5 mt-0.5">
+                        {call.status === 'PENDING' && (
+                          <button
+                            onClick={() => updateWaiterCall(call.id, 'IN_PROGRESS')}
+                            disabled={updatingCallId === call.id}
+                            className="flex-1 py-1 bg-blue-500 hover:bg-blue-600 text-white text-[11px] font-bold rounded-lg transition-colors disabled:opacity-50"
+                          >
+                            {updatingCallId === call.id ? '...' : 'Atender'}
+                          </button>
+                        )}
+                        <button
+                          onClick={() => updateWaiterCall(call.id, 'RESOLVED')}
+                          disabled={updatingCallId === call.id}
+                          className="flex-1 py-1 bg-emerald-500 hover:bg-emerald-600 text-white text-[11px] font-bold rounded-lg transition-colors disabled:opacity-50"
+                        >
+                          {updatingCallId === call.id ? '...' : 'Finalizar'}
+                        </button>
+                      </div>
+                    </motion.div>
+                  ))}
+                </AnimatePresence>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Kanban */}
         <div className="flex-1 overflow-hidden flex gap-4 p-4">
@@ -208,7 +347,13 @@ function KitchenOrderCard({
   actionLabel?: string
 }) {
   const elapsed = minutesSince(order.createdAt)
-  const isUrgent = elapsed >= 15 && order.status !== 'READY'
+  const isDelivered = order.status === 'DELIVERED'
+  const isUrgent = elapsed >= 15 && !isDelivered
+
+  const deliveredMinsAgo = isDelivered ? minutesSince((order as any).updatedAt ?? order.createdAt) : 0
+  const deliveredLabel = deliveredMinsAgo < 60
+    ? `há ${deliveredMinsAgo}min`
+    : `há ${Math.floor(deliveredMinsAgo / 60)}h${deliveredMinsAgo % 60 > 0 ? `${deliveredMinsAgo % 60}min` : ''}`
 
   return (
     <motion.div
@@ -219,6 +364,7 @@ function KitchenOrderCard({
       transition={{ type: 'spring', damping: 20 }}
       className={cn(
         'bg-white border rounded-2xl p-4 flex flex-col gap-3',
+        isDelivered ? 'border-gray-100 opacity-60' :
         isUrgent ? 'border-red-500/30' : 'border-gray-100'
       )}
     >
@@ -233,18 +379,25 @@ function KitchenOrderCard({
               </span>
             )}
           </div>
-          <span className="text-gray-500 text-xs">
-            Mesa {order.table?.number}
-            {order.customerName && ` • ${order.customerName}`}
+              <span className="text-gray-500 text-xs">
+            {order.orderType === 'DELIVERY' ? (
+              <span className="flex items-center gap-1">
+                <Truck size={10} className="text-blue-400" />
+                {order.customerName ?? 'Delivery'}
+              </span>
+            ) : (
+              <>Mesa {order.table?.number}{order.customerName && ` • ${order.customerName}`}</>
+            )}
           </span>
         </div>
         <div className={cn(
           'text-xs font-semibold px-2 py-1 rounded-lg',
+          isDelivered ? 'bg-gray-100 text-gray-400' :
           elapsed >= 20 ? 'bg-red-100 text-red-600' :
           elapsed >= 10 ? 'bg-amber-100 text-amber-600' :
           'bg-gray-100 text-gray-500'
         )}>
-          {elapsed}min
+          {isDelivered ? deliveredLabel : `${elapsed}min`}
         </div>
       </div>
 
@@ -269,6 +422,24 @@ function KitchenOrderCard({
       {order.notes && (
         <div className="bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
           <p className="text-amber-700 text-xs font-medium">📝 {order.notes}</p>
+        </div>
+      )}
+
+      {/* Delivery address — shown when READY for delivery orders */}
+      {order.orderType === 'DELIVERY' && order.status === 'READY' && (order as any).deliveryStreet && (
+        <div className="bg-blue-50 border border-blue-200 rounded-xl px-3 py-2 space-y-0.5">
+          <div className="flex items-center gap-1.5 mb-1">
+            <MapPin size={12} className="text-blue-500" />
+            <span className="text-blue-700 text-xs font-bold">Endereço de entrega</span>
+          </div>
+          <p className="text-blue-800 text-xs">
+            {(order as any).deliveryStreet}, {(order as any).deliveryNumber}
+            {(order as any).deliveryComplement && ` — ${(order as any).deliveryComplement}`}
+          </p>
+          <p className="text-blue-600 text-xs">CEP {(order as any).deliveryZipCode}</p>
+          {(order as any).deliveryReference && (
+            <p className="text-blue-500 text-xs">Ref: {(order as any).deliveryReference}</p>
+          )}
         </div>
       )}
 

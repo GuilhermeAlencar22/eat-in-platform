@@ -25,6 +25,7 @@ const SELECT_FIELDS = {
   parkingEase: true,
   cashbackEnabled: true,
   cashbackRate: true,
+  cashbackExpiryDays: true,
 } as const
 
 router.get('/profile', requireAuth, async (req, res, next) => {
@@ -50,10 +51,11 @@ const profileSchema = z.object({
   accessible: z.boolean().optional(),
   parkingType: z.enum(['street', 'valet', 'none']).optional().nullable(),
   parkingEase: z.enum(['easy', 'hard']).optional().nullable(),
-  logo: z.string().max(500).optional().nullable(),
-  coverImage: z.string().max(500).optional().nullable(),
+  logo: z.string().max(1000).optional().nullable(),
+  coverImage: z.string().max(1000).optional().nullable(),
   cashbackEnabled: z.boolean().optional(),
-  cashbackRate: z.number().min(0).max(1).optional(),
+  cashbackRate: z.union([z.number(), z.string().transform(Number)]).pipe(z.number().min(0).max(1)).optional(),
+  cashbackExpiryDays: z.number().int().min(1).max(3650).optional().nullable(),
 })
 
 router.put('/profile', requireAuth, async (req, res, next) => {

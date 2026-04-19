@@ -9,6 +9,7 @@ interface CustomerAuthStore {
   login: (token: string, customer: Customer) => void
   logout: () => void
   updateCashback: (cashback: number) => void
+  updateAddress: (address: Pick<Customer, 'deliveryStreet' | 'deliveryNumber' | 'deliveryZipCode' | 'deliveryComplement' | 'deliveryReference'>) => void
 }
 
 export const useCustomerAuth = create<CustomerAuthStore>()(
@@ -32,6 +33,11 @@ export const useCustomerAuth = create<CustomerAuthStore>()(
       updateCashback: (cashback) => {
         const c = get().customer
         if (c) set({ customer: { ...c, cashback } })
+      },
+
+      updateAddress: (address) => {
+        const c = get().customer
+        if (c) set({ customer: { ...c, ...address } })
       },
     }),
     { name: 'eatin-customer' }

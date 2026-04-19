@@ -26,6 +26,7 @@ interface RestaurantProfile {
   parkingEase: string | null
   cashbackEnabled: boolean
   cashbackRate: number
+  cashbackExpiryDays: number | null
 }
 
 function Toggle({ label, icon: Icon, checked, onChange, color = 'emerald' }: {
@@ -155,6 +156,7 @@ function ImageUploader({
         className="hidden"
         onChange={(e) => { const f = e.target.files?.[0]; if (f) handleFile(f) }}
       />
+      {error && <p className="text-xs text-red-500 mt-1">{error}</p>}
     </div>
   )
 }
@@ -178,6 +180,7 @@ export default function PerfilPage() {
     parkingEase: null,
     cashbackEnabled: false,
     cashbackRate: 0.02,
+    cashbackExpiryDays: null,
   })
   const [restaurantName, setRestaurantName] = useState('')
   const [loading, setLoading] = useState(true)
@@ -203,6 +206,7 @@ export default function PerfilPage() {
         parkingEase: data.parkingEase,
         cashbackEnabled: data.cashbackEnabled,
         cashbackRate: data.cashbackRate,
+        cashbackExpiryDays: data.cashbackExpiryDays ?? null,
       })
     }).finally(() => setLoading(false))
   }, [])
@@ -422,6 +426,31 @@ export default function PerfilPage() {
                     Ex: pedido de <strong>R$ 100,00</strong> gera{' '}
                     <strong className="text-gray-900">R$ {(100 * form.cashbackRate).toFixed(2)}</strong> de cashback para o cliente.
                   </p>
+                  <div>
+                    <p className="text-sm font-semibold text-gray-800 mb-1">Validade do cashback</p>
+                    <p className="text-xs text-gray-400 mb-2">Após quantos dias o cashback expira (deixe em branco para sem validade)</p>
+                    <div className="flex gap-2 items-center">
+                      <input
+                        type="number"
+                        min={1}
+                        max={3650}
+                        placeholder="Ex: 30"
+                        value={form.cashbackExpiryDays ?? ''}
+                        onChange={(e) => set('cashbackExpiryDays', e.target.value ? Number(e.target.value) : null)}
+                        className="w-28 bg-white border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-gray-900"
+                      />
+                      <span className="text-sm text-gray-500">dias</span>
+                      {form.cashbackExpiryDays && (
+                        <button
+                          type="button"
+                          onClick={() => set('cashbackExpiryDays', null)}
+                          className="text-xs text-gray-400 underline"
+                        >
+                          Sem validade
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 </div>
               )}
             </section>

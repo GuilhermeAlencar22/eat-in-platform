@@ -10,6 +10,8 @@ import {
 } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { api } from '@/lib/api'
+import { connectSocket, disconnectSocket } from '@/lib/socket'
+import { SOCKET_EVENTS } from '@eatin/shared'
 import { useCustomerAuth } from '@/store/customerAuth'
 import { CustomerAuthModal } from '@/components/customer/CustomerAuthModal'
 import { PageLoader } from '@/components/ui/Spinner'
@@ -255,6 +257,7 @@ export default function CustomerAccountPage() {
   const { customer, token, isAuthenticated, logout, updateCashback } = useCustomerAuth()
   const [data, setData] = useState<CustomerWithOrders | null>(null)
   const [bill, setBill] = useState<BillSummary | null>(null)
+  const [cashbackEnabled, setCashbackEnabled] = useState(false)
   const [loading, setLoading] = useState(true)
   const [billLoading, setBillLoading] = useState(false)
   const [requestingBill, setRequestingBill] = useState(false)
@@ -265,18 +268,39 @@ export default function CustomerAccountPage() {
 
   const isTableMode = !!tableId
 
-  const fetchBill = useCallback(async () => {
+  const fetchBill = useCallback(async (silent = false) => {
     if (!tableId) return
-    setBillLoading(true)
+    if (!silent) setBillLoading(true)
     try {
       const { data: billData } = await api.get(`/orders/table/${tableId}/bill`)
       setBill(billData)
-    } catch {
-      setBill(null)
+    } catch (err: any) {
+      // Only clear bill on 404 (table not found); keep stale data on network errors
+      if (err?.response?.status === 404) setBill(null)
     } finally {
       setBillLoading(false)
     }
   }, [tableId])
+
+  // Join socket room after bill is loaded (needs restaurantId)
+  useEffect(() => {
+    if (!isTableMode || !tableId || !bill?.restaurantId) return
+    const socket = connectSocket()
+    socket.emit(SOCKET_EVENTS.JOIN_TABLE, { tableId, restaurantId: bill.restaurantId })
+
+    socket.on(SOCKET_EVENTS.TABLE_BILL_CLOSED, ({ tableId: closedId }) => {
+      if (closedId === tableId) setPaid(true)
+    })
+
+    socket.on(SOCKET_EVENTS.TABLE_ORDER_UPDATE, () => {
+      fetchBill(true)
+    })
+
+    return () => {
+      socket.off(SOCKET_EVENTS.TABLE_BILL_CLOSED)
+      socket.off(SOCKET_EVENTS.TABLE_ORDER_UPDATE)
+    }
+  }, [isTableMode, tableId, bill?.restaurantId, fetchBill])
 
   useEffect(() => {
     if (isTableMode) {
@@ -290,12 +314,14 @@ export default function CustomerAccountPage() {
       return
     }
 
-    api.get('/customer/me', {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then(({ data }) => {
-        setData(data)
-        updateCashback(data.cashback)
+    Promise.all([
+      api.get('/customer/me', { headers: { Authorization: `Bearer ${token}` } }),
+      api.get(`/menu/${slug}`),
+    ])
+      .then(([meRes, menuRes]) => {
+        setData(meRes.data)
+        updateCashback(meRes.data.cashback)
+        setCashbackEnabled(menuRes.data?.restaurant?.cashbackEnabled ?? false)
       })
       .catch(() => logout())
       .finally(() => setLoading(false))
@@ -306,6 +332,7 @@ export default function CustomerAccountPage() {
     setRequestingBill(true)
     try {
       await api.post(`/orders/table/${tableId}/bill-request`)
+      await api.post(`/orders/table/${tableId}/waiter-call`, { type: 'BILL' }).catch(() => {})
       toast.success('Garçom avisado! Aguarde.')
       fetchBill()
     } catch {
@@ -355,17 +382,17 @@ export default function CustomerAccountPage() {
         {/* Header */}
         <div className="bg-white border-b border-gray-100 px-4 pt-safe-top">
           <div className="flex items-center gap-3 py-4">
-            <Link
-              href={`/menu/${slug}`}
+            <button
+              onClick={() => router.push(tableId ? `/menu/${slug}?table=${tableId}` : `/menu/${slug}`)}
               className="w-9 h-9 bg-gray-100 rounded-xl flex items-center justify-center flex-shrink-0"
             >
               <ArrowLeft size={16} className="text-gray-700" />
-            </Link>
+            </button>
             <h1 className="flex-1 text-base font-bold text-gray-900">
               Conta da mesa {bill?.tableLabel ?? bill?.tableNumber ?? ''}
             </h1>
             <button
-              onClick={fetchBill}
+              onClick={() => fetchBill()}
               disabled={billLoading}
               className="w-9 h-9 bg-gray-100 rounded-xl flex items-center justify-center flex-shrink-0"
             >
@@ -530,44 +557,60 @@ export default function CustomerAccountPage() {
               {/* No orders at all */}
               {!hasAnyOrders && bill !== null ? null : null}
 
-              {/* Action buttons — only show when there are delivered items */}
-              {hasDeliveredItems && (
-                <motion.div
-                  initial={{ opacity: 0, y: 12 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.1 }}
-                  className="space-y-3"
-                >
-                  {/* "Pedir conta" — notify waiter, always available when there are delivered items */}
-                  {!bill!.billRequested && (
-                    <button
-                      onClick={requestBill}
-                      disabled={requestingBill}
-                      className="w-full flex items-center justify-center gap-2 bg-amber-50 border border-amber-200 text-amber-800 font-semibold py-3.5 rounded-2xl text-sm hover:bg-amber-100 active:scale-[0.98] transition-all disabled:opacity-60"
-                    >
-                      {requestingBill
-                        ? <Loader2 size={16} className="animate-spin" />
-                        : <BellRing size={16} />
-                      }
-                      {requestingBill ? 'Solicitando...' : 'Pedir conta'}
-                    </button>
-                  )}
+              {/* Actions */}
+              <motion.div
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.1 }}
+                className="space-y-3"
+              >
+                {hasDeliveredItems ? (
+                  <>
+                    {/* Notify waiter — secondary action */}
+                    {!bill!.billRequested && (
+                      <button
+                        onClick={requestBill}
+                        disabled={requestingBill}
+                        className="w-full flex items-center justify-center gap-2 bg-amber-50 border border-amber-200 text-amber-800 font-semibold py-3.5 rounded-2xl text-sm hover:bg-amber-100 active:scale-[0.98] transition-all disabled:opacity-60"
+                      >
+                        {requestingBill
+                          ? <Loader2 size={16} className="animate-spin" />
+                          : <BellRing size={16} />
+                        }
+                        {requestingBill ? 'Solicitando...' : 'Chamar garçom para pagar'}
+                      </button>
+                    )}
 
-                  {/* "Fechar conta" — always available when there are delivered items */}
-                  <button
-                    onClick={() => setCheckoutOpen(true)}
-                    className="w-full flex items-center justify-center gap-2 bg-brand-500 text-white font-bold py-4 rounded-2xl text-base hover:bg-brand-600 active:scale-[0.98] transition-all shadow-lg shadow-brand-500/20"
-                  >
-                    <Receipt size={18} />
-                    Fechar conta · {formatCurrency(bill!.subtotal)}
-                  </button>
-                  {hasActiveOrders && (
-                    <p className="text-center text-xs text-amber-600 font-medium">
-                      {inProgress.length} pedido{inProgress.length > 1 ? 's' : ''} ainda em andamento — apenas itens entregues serão cobrados.
-                    </p>
-                  )}
-                </motion.div>
-              )}
+                    {/* Pay now — primary action */}
+                    <button
+                      onClick={() => setCheckoutOpen(true)}
+                      className="w-full flex items-center justify-center gap-2 bg-brand-500 text-white font-bold py-4 rounded-2xl text-base hover:bg-brand-600 active:scale-[0.98] transition-all shadow-lg shadow-brand-500/20"
+                    >
+                      <Receipt size={18} />
+                      Pagar agora · {formatCurrency(bill!.subtotal)}
+                    </button>
+
+                    {hasActiveOrders && (
+                      <p className="text-center text-xs text-amber-600 font-medium">
+                        {inProgress.length} pedido{inProgress.length > 1 ? 's' : ''} ainda em preparo — apenas itens entregues serão cobrados agora.
+                      </p>
+                    )}
+                  </>
+                ) : hasActiveOrders ? (
+                  <p className="text-center text-xs text-gray-400 py-2">
+                    Aguardando entrega dos pedidos para liberar o pagamento.
+                  </p>
+                ) : null}
+
+                {/* Always show "go back to menu" */}
+                <button
+                  onClick={() => router.push(tableId ? `/menu/${slug}?table=${tableId}` : `/menu/${slug}`)}
+                  className="w-full flex items-center justify-center gap-2 border border-gray-200 text-gray-600 font-semibold py-3.5 rounded-2xl text-sm hover:bg-gray-50 active:scale-[0.98] transition-all"
+                >
+                  <ArrowLeft size={16} />
+                  Voltar ao menu
+                </button>
+              </motion.div>
             </>
           )}
         </div>
@@ -689,32 +732,36 @@ export default function CustomerAccountPage() {
             </p>
             <p className="text-xs text-gray-400 mt-0.5">Gasto total</p>
           </div>
-          <div className="bg-brand-50 rounded-2xl p-4 border border-brand-100 text-center">
-            <p className="text-lg font-extrabold text-brand-600 leading-tight">
-              {formatCurrency(cashback).replace('R$\u00a0', '')}
-            </p>
-            <p className="text-xs text-brand-400 mt-0.5">Cashback</p>
-          </div>
+          {cashbackEnabled && (
+            <div className="bg-brand-50 rounded-2xl p-4 border border-brand-100 text-center">
+              <p className="text-lg font-extrabold text-brand-600 leading-tight">
+                {formatCurrency(cashback).replace('R$\u00a0', '')}
+              </p>
+              <p className="text-xs text-brand-400 mt-0.5">Cashback</p>
+            </div>
+          )}
         </motion.div>
 
-        {/* Cashback card */}
-        <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.1 }}
-          className="bg-gradient-to-r from-brand-500 to-brand-600 rounded-2xl p-5 text-white"
-        >
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-white/70 text-sm">Saldo disponível</p>
-              <p className="text-3xl font-extrabold mt-0.5">{formatCurrency(cashback)}</p>
-              <p className="text-white/60 text-xs mt-1">Use no próximo pedido</p>
+        {/* Cashback card — only shown if restaurant has cashback enabled */}
+        {cashbackEnabled && (
+          <motion.div
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.1 }}
+            className="bg-gradient-to-r from-brand-500 to-brand-600 rounded-2xl p-5 text-white"
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-white/70 text-sm">Saldo de cashback</p>
+                <p className="text-3xl font-extrabold mt-0.5">{formatCurrency(cashback)}</p>
+                <p className="text-white/60 text-xs mt-1">Concedido após pagamento</p>
+              </div>
+              <div className="w-12 h-12 bg-white/15 rounded-2xl flex items-center justify-center">
+                <Wallet size={22} className="text-white" />
+              </div>
             </div>
-            <div className="w-12 h-12 bg-white/15 rounded-2xl flex items-center justify-center">
-              <Wallet size={22} className="text-white" />
-            </div>
-          </div>
-        </motion.div>
+          </motion.div>
+        )}
 
         {/* Order history */}
         <div>

@@ -2,8 +2,8 @@
 
 import { useState, useEffect, useRef } from 'react'
 import Image from 'next/image'
-import { ShoppingBag, MapPin, Clock, Megaphone, Tag, User, Coins, Receipt, ChevronRight } from 'lucide-react'
-import { motion } from 'framer-motion'
+import { ShoppingBag, MapPin, Clock, Megaphone, Tag, User, Coins, Receipt, ChevronRight, BellRing, X, CheckCircle2, LogOut, Mail } from 'lucide-react'
+import { motion, AnimatePresence } from 'framer-motion'
 import Link from 'next/link'
 import { api, imgUrl } from '@/lib/api'
 import { useCartStore } from '@/store/cart'
@@ -11,10 +11,12 @@ import { useCustomerAuth } from '@/store/customerAuth'
 import { MenuItemCard } from '@/components/customer/MenuItemCard'
 import { ItemDetailModal } from '@/components/customer/ItemDetailModal'
 import { CartDrawer } from '@/components/customer/CartDrawer'
+import { CustomerAuthModal } from '@/components/customer/CustomerAuthModal'
 import { PageLoader } from '@/components/ui/Spinner'
 import type { Restaurant, MenuItem, Category } from '@eatin/shared'
 import { formatCurrency } from '@/lib/utils'
 import { cn } from '@/lib/utils'
+import toast from 'react-hot-toast'
 
 interface MenuPageProps {
   params: { slug: string }
@@ -60,6 +62,10 @@ export default function MenuPage({ params, searchParams }: MenuPageProps) {
   const [selectedItem, setSelectedItem] = useState<{ item: MenuItem; effectivePrice?: number } | null>(null)
   const [cartOpen, setCartOpen] = useState(false)
   const [resolvedTableId, setResolvedTableId] = useState<string | null>(null)
+  const [waiterCallId, setWaiterCallId] = useState<string | null>(null)
+  const [waiterCallLoading, setWaiterCallLoading] = useState(false)
+  const [profileOpen, setProfileOpen] = useState(false)
+  const [authOpen, setAuthOpen] = useState(false)
   const sectionRefs = useRef<Record<string, HTMLElement | null>>({})
   const cartCount = useCartStore((s) => s.itemCount())
   const cartTotal = useCartStore((s) => s.total())
@@ -106,6 +112,36 @@ export default function MenuPage({ params, searchParams }: MenuPageProps) {
     window.addEventListener('scroll', onScroll, { passive: true })
     return () => window.removeEventListener('scroll', onScroll)
   }, [restaurant])
+
+  async function callWaiter() {
+    if (!resolvedTableId || waiterCallLoading) return
+    setWaiterCallLoading(true)
+    try {
+      const { data } = await api.post(`/orders/table/${resolvedTableId}/waiter-call`, { type: 'GENERAL' })
+      setWaiterCallId(data.id)
+      toast.success('Garçom chamado! Aguarde.')
+    } catch (err: any) {
+      const msg = err?.response?.data?.error ?? 'Erro ao chamar garçom'
+      if (err?.response?.status === 409) {
+        toast('Você já tem uma chamada ativa.', { icon: '⏳' })
+      } else {
+        toast.error(msg)
+      }
+    } finally {
+      setWaiterCallLoading(false)
+    }
+  }
+
+  async function cancelWaiterCall() {
+    if (!resolvedTableId || !waiterCallId) return
+    try {
+      await api.patch(`/orders/table/${resolvedTableId}/waiter-call/${waiterCallId}/cancel`)
+      setWaiterCallId(null)
+      toast.success('Chamada cancelada.')
+    } catch {
+      toast.error('Erro ao cancelar chamada')
+    }
+  }
 
   if (loading) return <PageLoader />
   if (!restaurant) return (
@@ -157,25 +193,23 @@ export default function MenuPage({ params, searchParams }: MenuPageProps) {
           )}>
             {restaurant.isOpen ? 'Aberto' : 'Fechado'}
           </span>
-          <Link
-            href={`/menu/${params.slug}/conta${resolvedTableId ? `?table=${resolvedTableId}` : ''}`}
-            className="flex items-center gap-1.5 bg-white/20 backdrop-blur-sm text-white px-3 py-1.5 rounded-full text-xs font-semibold hover:bg-white/30 transition-colors"
-          >
-            {isAuthenticated() ? (
-              <>
-                {restaurant.cashbackEnabled && <Coins size={11} className="text-amber-300" />}
-                {restaurant.cashbackEnabled
-                  ? <span>{formatCurrency(customer!.cashback)}</span>
-                  : <span>{customer!.name.split(' ')[0]}</span>
-                }
-              </>
-            ) : (
-              <>
-                <User size={11} />
-                <span>Entrar</span>
-              </>
-            )}
-          </Link>
+          {isAuthenticated() ? (
+            <button
+              onClick={() => setProfileOpen(true)}
+              className="flex items-center gap-1.5 bg-white/20 backdrop-blur-sm text-white px-3 py-1.5 rounded-full text-xs font-semibold hover:bg-white/30 transition-colors"
+            >
+              <User size={11} />
+              <span>{customer!.name.split(' ')[0]}</span>
+            </button>
+          ) : (
+            <button
+              onClick={() => setAuthOpen(true)}
+              className="flex items-center gap-1.5 bg-white/20 backdrop-blur-sm text-white px-3 py-1.5 rounded-full text-xs font-semibold hover:bg-white/30 transition-colors"
+            >
+              <User size={11} />
+              <span>Entrar</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -335,6 +369,98 @@ export default function MenuPage({ params, searchParams }: MenuPageProps) {
         </motion.div>
       )}
 
+      {/* Chamar Garçom — fixed bottom-right when in table mode */}
+      {resolvedTableId && (
+        <div className="fixed bottom-6 right-4 z-40 flex flex-col items-end gap-2">
+          <AnimatePresence>
+            {waiterCallId && (
+              <motion.div
+                initial={{ opacity: 0, y: 8, scale: 0.95 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 8, scale: 0.95 }}
+                className="bg-amber-50 border border-amber-200 rounded-2xl px-4 py-2.5 flex items-center gap-2.5 shadow-md"
+              >
+                <CheckCircle2 size={15} className="text-amber-600 flex-shrink-0" />
+                <span className="text-amber-800 text-xs font-semibold">Garçom a caminho</span>
+                <button onClick={cancelWaiterCall} className="ml-1 text-amber-500 hover:text-amber-700">
+                  <X size={13} />
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>
+          <button
+            onClick={waiterCallId ? undefined : callWaiter}
+            disabled={waiterCallLoading}
+            className={cn(
+              'w-12 h-12 rounded-2xl flex items-center justify-center shadow-lg transition-all',
+              waiterCallId
+                ? 'bg-amber-400 text-white cursor-default'
+                : 'bg-gray-900 text-white hover:bg-gray-700 active:scale-95',
+              waiterCallLoading && 'opacity-60 cursor-not-allowed'
+            )}
+            title={waiterCallId ? 'Garçom chamado' : 'Chamar garçom'}
+          >
+            <BellRing size={20} />
+          </button>
+        </div>
+      )}
+
+      {/* Profile Modal */}
+      <AnimatePresence>
+        {profileOpen && customer && (
+          <>
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 bg-black/40 z-50"
+              onClick={() => setProfileOpen(false)}
+            />
+            <motion.div
+              initial={{ opacity: 0, y: 20, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 20, scale: 0.97 }}
+              transition={{ type: 'spring', damping: 25 }}
+              className="fixed bottom-0 left-0 right-0 z-50 bg-white rounded-t-3xl p-6 max-w-md mx-auto"
+            >
+              <div className="w-10 h-1 bg-gray-200 rounded-full mx-auto mb-5" />
+              <div className="flex items-center gap-4 mb-5">
+                <div className="w-12 h-12 bg-brand-100 rounded-2xl flex items-center justify-center flex-shrink-0">
+                  <User size={22} className="text-brand-600" />
+                </div>
+                <div>
+                  <p className="font-bold text-gray-900 text-base">{customer.name}</p>
+                  <p className="text-gray-500 text-sm flex items-center gap-1">
+                    <Mail size={12} />
+                    {customer.email}
+                  </p>
+                </div>
+              </div>
+              {restaurant.cashbackEnabled && (
+                <div className="bg-amber-50 border border-amber-100 rounded-2xl px-4 py-3 flex items-center gap-3 mb-5">
+                  <Coins size={18} className="text-amber-500 flex-shrink-0" />
+                  <div>
+                    <p className="text-xs text-amber-600 font-medium">Seu cashback disponível</p>
+                    <p className="text-amber-800 font-bold">{formatCurrency(customer.cashback)}</p>
+                  </div>
+                </div>
+              )}
+              <button
+                onClick={() => {
+                  useCustomerAuth.getState().logout()
+                  setProfileOpen(false)
+                }}
+                className="w-full flex items-center justify-center gap-2 py-3 border border-red-200 text-red-600 rounded-2xl text-sm font-semibold hover:bg-red-50 transition-colors"
+              >
+                <LogOut size={15} />
+                Sair da conta
+              </button>
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
+
+      <CustomerAuthModal open={authOpen} onClose={() => setAuthOpen(false)} />
       <ItemDetailModal item={selectedItem} onClose={() => setSelectedItem(null)} />
       <CartDrawer
         open={cartOpen}

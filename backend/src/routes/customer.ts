@@ -34,7 +34,11 @@ router.post('/register', async (req, res, next) => {
     const token = signCustomerToken(customer.id)
     return res.status(201).json({
       token,
-      customer: { id: customer.id, name: customer.name, email: customer.email, cashback: customer.cashback },
+      customer: {
+        id: customer.id, name: customer.name, email: customer.email, cashback: customer.cashback,
+        deliveryStreet: null, deliveryNumber: null, deliveryZipCode: null,
+        deliveryComplement: null, deliveryReference: null,
+      },
     })
   } catch (err) { next(err) }
 })
@@ -50,7 +54,12 @@ router.post('/login', async (req, res, next) => {
     const token = signCustomerToken(customer.id)
     return res.json({
       token,
-      customer: { id: customer.id, name: customer.name, email: customer.email, cashback: customer.cashback },
+      customer: {
+        id: customer.id, name: customer.name, email: customer.email, cashback: customer.cashback,
+        deliveryStreet: customer.deliveryStreet, deliveryNumber: customer.deliveryNumber,
+        deliveryZipCode: customer.deliveryZipCode, deliveryComplement: customer.deliveryComplement,
+        deliveryReference: customer.deliveryReference,
+      },
     })
   } catch (err) { next(err) }
 })
@@ -79,6 +88,30 @@ router.get('/me', requireCustomer, async (req, res, next) => {
   } catch (err) { next(err) }
 })
 
+// PATCH /api/customer/address — save delivery address
+router.patch('/address', requireCustomer, async (req, res, next) => {
+  try {
+    const data = z.object({
+      deliveryStreet: z.string().min(1),
+      deliveryNumber: z.string().min(1),
+      deliveryZipCode: z.string().min(1),
+      deliveryComplement: z.string().optional().nullable(),
+      deliveryReference: z.string().optional().nullable(),
+    }).parse(req.body)
+
+    const customer = await prisma.customer.update({
+      where: { id: req.customer!.customerId },
+      data,
+      select: {
+        id: true, name: true, email: true, cashback: true,
+        deliveryStreet: true, deliveryNumber: true, deliveryZipCode: true,
+        deliveryComplement: true, deliveryReference: true,
+      },
+    })
+    return res.json(customer)
+  } catch (err) { next(err) }
+})
+
 // GET /api/customer/restaurants — public list for client dashboard
 router.get('/restaurants', async (req, res, next) => {
   try {
@@ -102,6 +135,7 @@ router.get('/restaurants', async (req, res, next) => {
         address: true,
         openingHours: true,
         isOpen: true,
+        cashbackEnabled: true,
       },
       orderBy: { name: 'asc' },
     })

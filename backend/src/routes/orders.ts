@@ -10,13 +10,21 @@ import { toNum, round2 } from '../lib/decimal'
 
 const router = Router()
 
+const deliveryAddressSchema = z.object({
+  street: z.string().min(1),
+  number: z.string().min(1),
+  complement: z.string().optional(),
+  zipCode: z.string().min(1),
+  reference: z.string().optional(),
+})
+
 const createOrderSchema = z.object({
   tableId: z.string().optional(),
   restaurantId: z.string(),
   orderType: z.enum(['TABLE', 'DELIVERY']).optional().default('TABLE'),
   customerName: z.string().optional(),
   notes: z.string().optional(),
-  useCashback: z.boolean().optional().default(false),
+  deliveryAddress: deliveryAddressSchema.optional(),
   tip: z.number().min(0).optional().default(0),
   items: z.array(
     z.object({
@@ -70,6 +78,10 @@ router.post('/', async (req, res, next) => {
       return res.status(400).json({ error: 'Nome do cliente é obrigatório para pedidos delivery' })
     }
 
+    if (data.orderType === 'DELIVERY' && !data.deliveryAddress) {
+      return res.status(400).json({ error: 'Endereço de entrega é obrigatório para pedidos delivery' })
+    }
+
     // Fetch menu items and calculate subtotal
     const menuItems = await prisma.menuItem.findMany({
       where: {
@@ -118,20 +130,9 @@ router.post('/', async (req, res, next) => {
       return sum + getDiscountedPrice(item.menuItemId, base) * item.quantity
     }, 0)
 
-    // Fetch restaurant cashback config
-    const restaurant = await prisma.restaurant.findUnique({
-      where: { id: data.restaurantId },
-      select: { cashbackEnabled: true, cashbackRate: true },
-    })
-    const cashbackEnabled = restaurant?.cashbackEnabled ?? false
-
-    // Apply cashback discount (only if restaurant allows it)
-    let cashbackUsed = 0
-    if (cashbackEnabled && data.useCashback && customer && toNum(customer.cashback) > 0) {
-      cashbackUsed = Math.min(toNum(customer.cashback), subtotal)
-    }
     const tip = round2(data.tip ?? 0)
-    const total = round2(Math.max(0, subtotal - cashbackUsed + tip))
+    const total = round2(subtotal + tip)
+    const cashbackUsed = 0
 
     // Get next order number
     const todayStart = new Date()
@@ -156,6 +157,13 @@ router.post('/', async (req, res, next) => {
         total,
         tip,
         cashbackUsed,
+        ...(data.deliveryAddress ? {
+          deliveryStreet: data.deliveryAddress.street,
+          deliveryNumber: data.deliveryAddress.number,
+          deliveryComplement: data.deliveryAddress.complement ?? null,
+          deliveryZipCode: data.deliveryAddress.zipCode,
+          deliveryReference: data.deliveryAddress.reference ?? null,
+        } : {}),
         status: 'PENDING',
         paymentStatus: 'AWAITING_PAYMENT',
         items: {
@@ -177,11 +185,11 @@ router.post('/', async (req, res, next) => {
       include: { items: { include: { menuItem: true } }, table: true },
     })
 
-    // Deduct used cashback from customer
-    if (customer && cashbackUsed > 0) {
-      await prisma.customer.update({
-        where: { id: customer.id },
-        data: { cashback: { decrement: cashbackUsed } },
+    // Mark table as occupied when a table order is placed
+    if (data.orderType === 'TABLE' && data.tableId) {
+      await prisma.table.update({
+        where: { id: data.tableId },
+        data: { tableStatus: 'OCCUPIED' },
       })
     }
 
@@ -265,6 +273,50 @@ router.get('/:orderId', async (req, res, next) => {
   }
 })
 
+// Customer - confirm delivery received
+router.post('/:orderId/confirm-delivery', async (req, res, next) => {
+  try {
+    const io: SocketServer = req.app.get('io')
+
+    // Resolve customer from token
+    const authHeader = req.headers.authorization
+    if (!authHeader?.startsWith('Bearer ')) {
+      return res.status(401).json({ error: 'Autenticação necessária' })
+    }
+    let customerId: string
+    try {
+      const payload = verifyCustomerToken(authHeader.slice(7))
+      customerId = payload.customerId
+    } catch {
+      return res.status(401).json({ error: 'Token inválido' })
+    }
+
+    const order = await prisma.order.findUnique({
+      where: { id: req.params.orderId },
+      include: { items: { include: { menuItem: true } }, table: true },
+    })
+
+    if (!order) return res.status(404).json({ error: 'Pedido não encontrado' })
+    if (order.customerId !== customerId) return res.status(403).json({ error: 'Acesso negado' })
+    if (order.orderType !== 'DELIVERY') return res.status(400).json({ error: 'Apenas pedidos delivery' })
+    if (!['READY', 'PREPARING'].includes(order.status)) {
+      return res.status(400).json({ error: 'Pedido não pode ser confirmado neste status' })
+    }
+
+    const updated = await prisma.order.update({
+      where: { id: order.id },
+      data: { status: 'DELIVERED' },
+      include: { items: { include: { menuItem: true } }, table: true },
+    })
+
+    const payload = { orderId: updated.id, status: updated.status, order: updated }
+    io.to(`restaurant:${order.restaurantId}`).emit(SOCKET_EVENTS.ORDER_STATUS_UPDATED, payload)
+    io.to(`kitchen:${order.restaurantId}`).emit(SOCKET_EVENTS.ORDER_STATUS_UPDATED, payload)
+
+    return res.json(updated)
+  } catch (err) { next(err) }
+})
+
 // Protected - get all orders for restaurant
 router.get('/', requireAuth, async (req, res, next) => {
   try {
@@ -306,66 +358,71 @@ router.get('/', requireAuth, async (req, res, next) => {
   }
 })
 
-// Public - call waiter (TABLE orders only)
-router.post('/:orderId/call-waiter', async (req, res, next) => {
+// Public - call waiter from table (no orderId needed)
+router.post('/table/:tableId/waiter-call', async (req, res, next) => {
   try {
+    const { type } = z
+      .object({ type: z.enum(['GENERAL', 'BILL', 'HELP']).default('GENERAL') })
+      .parse(req.body)
+
     const io: SocketServer = req.app.get('io')
-    const order = await prisma.order.findUnique({
-      where: { id: req.params.orderId },
-      select: { id: true, number: true, restaurantId: true, tableId: true, orderType: true, table: { select: { number: true } } },
+
+    const table = await prisma.table.findUnique({
+      where: { id: req.params.tableId },
+      select: { id: true, number: true, label: true, restaurantId: true },
     })
-    if (!order) return res.status(404).json({ error: 'Pedido não encontrado' })
-    if (order.orderType !== 'TABLE' || !order.tableId) {
-      return res.status(400).json({ error: 'Chamado de garçom disponível apenas para pedidos de mesa' })
-    }
+    if (!table) return res.status(404).json({ error: 'Mesa não encontrada' })
+
+    // Prevent duplicate active calls
+    const existing = await prisma.waiterCall.findFirst({
+      where: { tableId: table.id, status: { in: ['PENDING', 'IN_PROGRESS'] } },
+    })
+    if (existing) return res.status(409).json({ error: 'Já existe uma chamada ativa para esta mesa' })
 
     const call = await prisma.waiterCall.create({
       data: {
-        orderId: order.id,
-        tableId: order.tableId,
-        restaurantId: order.restaurantId,
+        tableId: table.id,
+        restaurantId: table.restaurantId,
+        type,
         status: 'PENDING',
       },
     })
 
     const payload = {
       callId: call.id,
-      orderId: order.id,
-      orderNumber: order.number,
-      tableNumber: order.table?.number ?? null,
+      tableId: table.id,
+      tableNumber: table.number,
+      tableLabel: table.label,
+      type: call.type,
       status: call.status,
+      createdAt: call.createdAt.toISOString(),
     }
 
-    io.to(`restaurant:${order.restaurantId}`).emit(SOCKET_EVENTS.CALL_WAITER, payload)
+    io.to(`restaurant:${table.restaurantId}`).emit(SOCKET_EVENTS.CALL_WAITER, payload)
+    io.to(`kitchen:${table.restaurantId}`).emit(SOCKET_EVENTS.CALL_WAITER, payload)
 
     return res.json(call)
   } catch (err) { next(err) }
 })
 
-// Protected - update waiter call status
-router.patch('/:orderId/call-waiter/:callId', requireAuth, async (req, res, next) => {
+// Public - customer cancels their waiter call
+router.patch('/table/:tableId/waiter-call/:callId/cancel', async (req, res, next) => {
   try {
-    const { status } = z
-      .object({ status: z.enum(['PENDING', 'ATTENDING', 'DONE']) })
-      .parse(req.body)
-
     const io: SocketServer = req.app.get('io')
 
     const call = await prisma.waiterCall.findFirst({
-      where: { id: req.params.callId, restaurantId: req.staff!.restaurantId },
+      where: { id: req.params.callId, tableId: req.params.tableId, status: { in: ['PENDING', 'IN_PROGRESS'] } },
     })
-    if (!call) return res.status(404).json({ error: 'Chamado não encontrado' })
+    if (!call) return res.status(404).json({ error: 'Chamado não encontrado ou já finalizado' })
 
     const updated = await prisma.waiterCall.update({
       where: { id: call.id },
-      data: { status },
+      data: { status: 'CANCELLED' },
     })
 
-    io.to(`table:${call.tableId}`).emit(SOCKET_EVENTS.WAITER_CALL_STATUS, {
-      callId: updated.id,
-      orderId: updated.orderId,
-      status: updated.status,
-    })
+    const payload = { callId: updated.id, tableId: updated.tableId, status: 'CANCELLED' as const }
+    io.to(`restaurant:${call.restaurantId}`).emit(SOCKET_EVENTS.WAITER_CALL_CANCELLED, payload)
+    io.to(`kitchen:${call.restaurantId}`).emit(SOCKET_EVENTS.WAITER_CALL_CANCELLED, payload)
 
     return res.json(updated)
   } catch (err) { next(err) }
@@ -439,11 +496,16 @@ router.post('/:orderId/payment', async (req, res, next) => {
       ? round2(orderTotalWithTip * restaurantCashbackRate)
       : 0
 
+    const isDeliveryOrder = order.orderType === 'DELIVERY'
+
     await prisma.order.update({
       where: { id: order.id },
       data: {
         paymentStatus,
-        ...(isFullyPaid ? { status: 'DELIVERED', cashbackEarned } : {}),
+        // TABLE orders: auto-close to DELIVERED when paid
+        // DELIVERY orders: stay in current status — restaurant advances manually
+        ...(!isDeliveryOrder && isFullyPaid ? { status: 'DELIVERED', cashbackEarned } : {}),
+        ...(isDeliveryOrder && isFullyPaid ? { cashbackEarned } : {}),
       },
     })
 
@@ -454,9 +516,20 @@ router.post('/:orderId/payment', async (req, res, next) => {
       })
     }
 
+    const updatedOrder = await prisma.order.findUnique({
+      where: { id: order.id },
+      include: { items: { include: { menuItem: true } }, table: true },
+    })
+
+    io.to(`restaurant:${order.restaurantId}`).emit(SOCKET_EVENTS.ORDER_STATUS_UPDATED, {
+      orderId: order.id,
+      status: updatedOrder!.status,
+      order: updatedOrder,
+    })
     io.to(`kitchen:${order.restaurantId}`).emit(SOCKET_EVENTS.ORDER_STATUS_UPDATED, {
       orderId: order.id,
-      status: paymentStatus,
+      status: updatedOrder!.status,
+      order: updatedOrder,
     })
 
     return res.json({ ...payment, cashbackEarned })
@@ -537,6 +610,7 @@ router.get('/table/:tableId/bill', async (req, res, next) => {
       tableId,
       tableNumber: table.number,
       tableLabel: table.label,
+      restaurantId: table.restaurantId,
       orders,
       inProgressOrders,
       items,

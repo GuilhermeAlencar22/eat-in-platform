@@ -24,8 +24,9 @@ model Restaurant {
   accessible   Boolean    @default(false)
   parkingType       String?
   parkingEase       String?
-  cashbackEnabled   Boolean    @default(false)
-  cashbackRate      Decimal    @default(0.02) @db.Decimal(5, 4)
+  cashbackEnabled      Boolean    @default(false)
+  cashbackRate         Decimal    @default(0.02) @db.Decimal(5, 4)
+  cashbackExpiryDays   Int?
   tables       Table[]
   categories   Category[]
   orders       Order[]
@@ -138,6 +139,11 @@ model Order {
   cashbackUsed   Decimal            @default(0) @db.Decimal(10, 2)
   cashbackEarned Decimal            @default(0) @db.Decimal(10, 2)
   tip            Decimal            @default(0) @db.Decimal(10, 2)
+  deliveryStreet     String?
+  deliveryNumber     String?
+  deliveryComplement String?
+  deliveryZipCode    String?
+  deliveryReference  String?
   billRequested  Boolean            @default(false)
   paymentStatus  OrderPaymentStatus @default(AWAITING_PAYMENT)
   payments       Payment[]
@@ -155,17 +161,22 @@ enum OrderType {
 }
 
 model Customer {
-  id        String   @id @default(cuid())
-  email     String   @unique
-  name      String
-  password  String
-  phone     String?
-  cashback  Decimal  @default(0) @db.Decimal(10, 2)
-  orders    Order[]
-  reviews   Review[]
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  deletedAt DateTime?
+  id                  String   @id @default(cuid())
+  email               String   @unique
+  name                String
+  password            String
+  phone               String?
+  cashback            Decimal  @default(0) @db.Decimal(10, 2)
+  deliveryStreet      String?
+  deliveryNumber      String?
+  deliveryComplement  String?
+  deliveryZipCode     String?
+  deliveryReference   String?
+  orders              Order[]
+  reviews             Review[]
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+  deletedAt           DateTime?
 
   @@map("customers")
 }
@@ -185,25 +196,33 @@ enum OrderPaymentStatus {
 }
 
 model WaiterCall {
-  id           String          @id @default(cuid())
-  orderId      String
-  order        Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  id           String           @id @default(cuid())
+  orderId      String?
+  order        Order?           @relation(fields: [orderId], references: [id], onDelete: Cascade)
   tableId      String
-  table        Table           @relation(fields: [tableId], references: [id], onDelete: Cascade)
+  table        Table            @relation(fields: [tableId], references: [id], onDelete: Cascade)
   restaurantId String
-  restaurant   Restaurant      @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  restaurant   Restaurant       @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  type         WaiterCallType   @default(GENERAL)
   status       WaiterCallStatus @default(PENDING)
-  createdAt    DateTime        @default(now())
-  updatedAt    DateTime        @updatedAt
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
 
   @@index([tableId, status])
   @@map("waiter_calls")
 }
 
+enum WaiterCallType {
+  GENERAL
+  BILL
+  HELP
+}
+
 enum WaiterCallStatus {
   PENDING
-  ATTENDING
-  DONE
+  IN_PROGRESS
+  RESOLVED
+  CANCELLED
 }
 
 model OrderItem {

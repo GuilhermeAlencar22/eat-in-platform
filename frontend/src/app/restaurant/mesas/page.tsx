@@ -18,8 +18,8 @@ interface Table {
   label: string | null
   capacity: number
   isActive: boolean
-  tableStatus?: string
-  orders: { id: string; status: string }[]
+  tableStatus: string
+  orders: { id: string; status: string; paymentStatus: string; total: number; billRequested: boolean }[]
 }
 
 type PaymentMethod = 'CREDIT_CARD' | 'DEBIT_CARD' | 'PIX' | 'CASH'
@@ -74,8 +74,9 @@ export default function MesasPage() {
     try {
       const { data } = await api.get(`/tables/${table.id}/bill`)
       setBill(data)
-    } catch {
-      toast.error('Erro ao carregar conta')
+    } catch (err: any) {
+      if (err?.response?.status !== 404) toast.error('Erro ao carregar conta')
+      setBill(null)
     } finally {
       setBillLoading(false)
     }
@@ -168,7 +169,7 @@ export default function MesasPage() {
   }
 
   const activeTables = tables.filter((t) => t.isActive)
-  const busyCount = activeTables.filter((t) => (t.orders?.length ?? 0) > 0).length
+  const busyCount = activeTables.filter((t) => t.tableStatus !== 'FREE').length
 
   return (
     <RestaurantLayout>
@@ -203,7 +204,7 @@ export default function MesasPage() {
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {activeTables.map((table) => {
-                const busy = (table.orders?.length ?? 0) > 0
+                const busy = table.tableStatus !== 'FREE'
                 const url = tableUrl(table)
                 return (
                   <div
@@ -256,15 +257,18 @@ export default function MesasPage() {
                     </div>
 
                     {/* Actions */}
-                    {busy && (
-                      <button
-                        onClick={() => openBill(table)}
-                        className="w-full flex items-center justify-center gap-1.5 bg-amber-500 text-white py-2 rounded-xl text-xs font-semibold hover:bg-amber-600 transition-colors"
-                      >
-                        <Receipt size={12} />
-                        Ver conta
-                      </button>
-                    )}
+                    <button
+                      onClick={() => openBill(table)}
+                      className={cn(
+                        'w-full flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-semibold transition-colors',
+                        busy
+                          ? 'bg-amber-500 text-white hover:bg-amber-600'
+                          : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                      )}
+                    >
+                      <Receipt size={12} />
+                      Ver conta
+                    </button>
                     <div className="flex gap-2">
                       <button
                         onClick={() => copyLink(table)}
@@ -419,7 +423,9 @@ export default function MesasPage() {
                 <div className="flex items-center justify-center py-10">
                   <Loader2 size={22} className="animate-spin text-gray-400" />
                 </div>
-              ) : !bill ? null : (
+              ) : !bill ? (
+                <div className="text-center py-10 text-sm text-gray-400">Nenhum pedido encontrado para esta mesa.</div>
+              ) : (
                 <>
                   {/* In-progress orders warning */}
                   {bill.inProgressOrders.length > 0 && (

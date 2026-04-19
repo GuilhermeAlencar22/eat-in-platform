@@ -3,7 +3,8 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import Image from 'next/image'
-import { Search, MapPin, Clock, LogOut, Utensils } from 'lucide-react'
+import { Search, MapPin, Clock, LogOut, Utensils, Coins } from 'lucide-react'
+import { formatCurrency } from '@/lib/utils'
 import { apiClient } from '@/lib/apiClient'
 import { useCustomerAuth } from '@/store/customerAuth'
 import { PageLoader } from '@/components/ui/Spinner'
@@ -20,6 +21,7 @@ interface Restaurant {
   address?: string
   openingHours?: string
   isOpen: boolean
+  cashbackEnabled: boolean
 }
 
 export default function ClientDashboardPage() {
@@ -121,12 +123,20 @@ export default function ClientDashboardPage() {
                     </div>
                   )}
                   <div className="absolute inset-0 bg-gradient-to-t from-black/40 to-transparent" />
-                  <span className={cn(
-                    'absolute top-3 right-3 text-xs font-bold px-2.5 py-1 rounded-full',
-                    r.isOpen ? 'bg-emerald-500 text-white' : 'bg-red-500 text-white'
-                  )}>
-                    {r.isOpen ? 'Aberto' : 'Fechado'}
-                  </span>
+                  <div className="absolute top-3 right-3 flex items-center gap-1.5">
+                    {r.cashbackEnabled && customer && (
+                      <span className="flex items-center gap-1 text-xs font-bold bg-amber-400 text-white px-2.5 py-1 rounded-full">
+                        <Coins size={10} />
+                        {formatCurrency(customer.cashback)}
+                      </span>
+                    )}
+                    <span className={cn(
+                      'text-xs font-bold px-2.5 py-1 rounded-full',
+                      r.isOpen ? 'bg-emerald-500 text-white' : 'bg-red-500 text-white'
+                    )}>
+                      {r.isOpen ? 'Aberto' : 'Fechado'}
+                    </span>
+                  </div>
                   {imgUrl(r.logo) && (
                     <div className="absolute bottom-3 left-3 w-10 h-10 rounded-xl overflow-hidden border-2 border-white shadow bg-white">
                       <Image src={imgUrl(r.logo)!} alt="logo" fill className="object-cover" sizes="40px" />

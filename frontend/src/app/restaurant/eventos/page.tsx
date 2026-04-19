@@ -58,6 +58,25 @@ function isActive(event: Event) {
   return event.active && new Date(event.startDate).getTime() <= now && new Date(event.endDate).getTime() >= now
 }
 
+type EventStatus = 'ATIVO' | 'AGENDADO' | 'ENCERRADO' | 'INATIVO'
+
+function eventStatus(event: Event): EventStatus {
+  const now = Date.now()
+  const start = new Date(event.startDate).getTime()
+  const end = new Date(event.endDate).getTime()
+  if (!event.active) return 'INATIVO'
+  if (now > end) return 'ENCERRADO'
+  if (now < start) return 'AGENDADO'
+  return 'ATIVO'
+}
+
+const STATUS_STYLE: Record<EventStatus, { bg: string; text: string; label: string }> = {
+  ATIVO:     { bg: 'bg-emerald-50',  text: 'text-emerald-700', label: 'Ativo' },
+  AGENDADO:  { bg: 'bg-blue-50',     text: 'text-blue-700',    label: 'Agendado' },
+  ENCERRADO: { bg: 'bg-red-50',      text: 'text-red-600',     label: 'Encerrado' },
+  INATIVO:   { bg: 'bg-gray-100',    text: 'text-gray-400',    label: 'Inativo' },
+}
+
 function discountLabel(e: Event) {
   if (!e.discountType) return null
   if (e.discountType === 'PERCENTAGE') return `${e.discountValue}% off`
@@ -246,6 +265,8 @@ export default function EventosPage() {
             <div className="space-y-3">
               {filtered.map((event) => {
                 const live = isActive(event)
+                const status = eventStatus(event)
+                const statusStyle = STATUS_STYLE[status]
                 const discount = discountLabel(event)
                 return (
                   <div key={event.id} className="bg-white border border-gray-100 rounded-2xl p-4 flex gap-4">
@@ -294,15 +315,15 @@ export default function EventosPage() {
                         {/* Actions */}
                         <div className="flex items-center gap-1 flex-shrink-0">
                           <button
-                            onClick={() => toggleActive(event)}
+                            onClick={() => status !== 'ENCERRADO' && toggleActive(event)}
                             className={cn(
                               'text-xs font-semibold px-2.5 py-1 rounded-full transition-colors',
-                              event.active
-                                ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                                : 'bg-gray-100 text-gray-400 hover:bg-gray-200'
+                              statusStyle.bg,
+                              statusStyle.text,
+                              status === 'ENCERRADO' ? 'cursor-default' : 'hover:opacity-80'
                             )}
                           >
-                            {event.active ? 'Ativo' : 'Inativo'}
+                            {statusStyle.label}
                           </button>
                           <button
                             onClick={() => openEdit(event)}

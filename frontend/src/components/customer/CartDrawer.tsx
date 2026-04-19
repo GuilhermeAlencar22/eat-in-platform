@@ -1,7 +1,7 @@
 'use client'
 
-import { useState } from 'react'
-import { X, Plus, Minus, ShoppingBag, ChevronRight, Trash2, User, LogOut, Coins, Truck, Utensils } from 'lucide-react'
+import { useState, useEffect } from 'react'
+import { X, Plus, Minus, ShoppingBag, ChevronRight, Trash2, User, LogOut, Truck, Utensils, MapPin } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useCartStore } from '@/store/cart'
 import { useCustomerAuth } from '@/store/customerAuth'
@@ -11,7 +11,6 @@ import { CustomerAuthModal } from './CustomerAuthModal'
 import { api } from '@/lib/api'
 import toast from 'react-hot-toast'
 import { useRouter } from 'next/navigation'
-import { cn } from '@/lib/utils'
 
 interface CartDrawerProps {
   open: boolean
@@ -21,31 +20,59 @@ interface CartDrawerProps {
   cashbackRate?: number
 }
 
+interface DeliveryAddress {
+  street: string
+  number: string
+  complement: string
+  zipCode: string
+  reference: string
+}
+
 export function CartDrawer({ open, onClose, restaurantSlug, cashbackEnabled = false, cashbackRate = 0.02 }: CartDrawerProps) {
   const { items, updateQuantity, removeItem, clearCart, total, restaurantId, tableId, customerName, setCustomerName } =
     useCartStore()
-  const { customer, token: customerToken, isAuthenticated, logout } = useCustomerAuth()
+  const { customer, token: customerToken, isAuthenticated, logout, updateAddress } = useCustomerAuth()
   const [loading, setLoading] = useState(false)
   const [name, setName] = useState(customerName)
-  const [useCashback, setUseCashback] = useState(false)
   const [authOpen, setAuthOpen] = useState(false)
+  const [address, setAddress] = useState<DeliveryAddress>({
+    street: customer?.deliveryStreet ?? '',
+    number: customer?.deliveryNumber ?? '',
+    complement: customer?.deliveryComplement ?? '',
+    zipCode: customer?.deliveryZipCode ?? '',
+    reference: customer?.deliveryReference ?? '',
+  })
   const router = useRouter()
 
-  const baseTotal = items.reduce((sum, i) => sum + i.menuItem.price * i.quantity, 0)
+  const isDelivery = !tableId && !!restaurantId
+  const isClientFlow = restaurantSlug && typeof window !== 'undefined' && window.location.pathname.startsWith('/client')
+
+  useEffect(() => {
+    if (customer && isDelivery) {
+      setAddress({
+        street: customer.deliveryStreet ?? '',
+        number: customer.deliveryNumber ?? '',
+        complement: customer.deliveryComplement ?? '',
+        zipCode: customer.deliveryZipCode ?? '',
+        reference: customer.deliveryReference ?? '',
+      })
+    }
+  }, [customer?.id, isDelivery])
   const subtotal = total()
+  const baseTotal = items.reduce((sum, i) => sum + i.menuItem.price * i.quantity, 0)
   const promoSavings = parseFloat((baseTotal - subtotal).toFixed(2))
-  const cashbackAvailable = customer?.cashback ?? 0
-  const cashbackDiscount = useCashback ? Math.min(cashbackAvailable, subtotal) : 0
-  const orderTotal = Math.max(0, subtotal - cashbackDiscount)
+
+  function setAddr(field: keyof DeliveryAddress, value: string) {
+    setAddress((prev) => ({ ...prev, [field]: value }))
+  }
+
+  const addressValid = !isDelivery || (address.street.trim() && address.number.trim() && address.zipCode.trim())
 
   async function handlePlaceOrder() {
-    if (!restaurantId) {
-      toast.error('Restaurante não identificado')
-      return
-    }
+    if (!restaurantId) { toast.error('Restaurante não identificado'); return }
     if (items.length === 0) { toast.error('Carrinho vazio'); return }
+    if (isDelivery && !addressValid) { toast.error('Preencha o endereço de entrega'); return }
 
-    // Determine order type
     const orderType = tableId ? 'TABLE' : 'DELIVERY'
 
     setLoading(true)
@@ -60,7 +87,15 @@ export function CartDrawer({ open, onClose, restaurantSlug, cashbackEnabled = fa
         restaurantId,
         orderType,
         customerName: isAuthenticated() ? undefined : (name || undefined),
-        useCashback,
+        ...(isDelivery ? {
+          deliveryAddress: {
+            street: address.street.trim(),
+            number: address.number.trim(),
+            complement: address.complement.trim() || undefined,
+            zipCode: address.zipCode.trim(),
+            reference: address.reference.trim() || undefined,
+          },
+        } : {}),
         items: items.map((item) => ({
           menuItemId: item.menuItem.id,
           quantity: item.quantity,
@@ -68,24 +103,35 @@ export function CartDrawer({ open, onClose, restaurantSlug, cashbackEnabled = fa
         })),
       }, { headers })
 
-      if (!order?.id) {
-        toast.error('Erro ao criar pedido, tente novamente')
-        return
-      }
+      if (!order?.id) { toast.error('Erro ao criar pedido, tente novamente'); return }
 
-      // Persist active order so the customer can recover after closing the tab
       if (tableId) {
         localStorage.setItem(`eatin:active-order:${tableId}`, order.id)
       }
 
+      if (isDelivery && isAuthenticated() && customerToken) {
+        api.patch('/customer/address', {
+          deliveryStreet: address.street.trim(),
+          deliveryNumber: address.number.trim(),
+          deliveryZipCode: address.zipCode.trim(),
+          deliveryComplement: address.complement.trim() || null,
+          deliveryReference: address.reference.trim() || null,
+        }, { headers: { Authorization: `Bearer ${customerToken}` } })
+          .then(({ data }) => updateAddress(data))
+          .catch(() => {})
+      }
+
       clearCart()
-      setUseCashback(false)
       onClose()
       if (tableId) {
         toast.success('Pedido enviado para a cozinha! Acompanhe na conta da mesa.')
       } else {
-        toast.success('Pedido enviado para a cozinha!')
-        router.push(`/menu/${restaurantSlug}/pedido/${order.id}`)
+        toast.success('Pedido enviado!')
+        if (isClientFlow) {
+          router.push(`/client/restaurant/${restaurantSlug}/pedido/${order.id}`)
+        } else {
+          router.push(`/menu/${restaurantSlug}/pedido/${order.id}`)
+        }
       }
     } catch (err: any) {
       const msg = err?.response?.data?.error || err?.response?.data?.message || 'Erro ao fazer pedido'
@@ -151,73 +197,67 @@ export function CartDrawer({ open, onClose, restaurantSlug, cashbackEnabled = fa
                           <div className="w-8 h-8 bg-brand-100 rounded-xl flex items-center justify-center flex-shrink-0">
                             <User size={15} className="text-brand-600" />
                           </div>
-                          <div className="min-w-0">
-                            <p className="text-sm font-semibold text-brand-800 truncate">{customer!.name}</p>
-                            {cashbackEnabled && (
-                              <p className="text-xs text-brand-500">
-                                Cashback: <span className="font-bold">{formatCurrency(cashbackAvailable)}</span>
-                              </p>
-                            )}
-                          </div>
+                          <p className="text-sm font-semibold text-brand-800 truncate">{customer!.name}</p>
                         </div>
                         <button
-                          onClick={() => { logout(); setUseCashback(false) }}
+                          onClick={() => logout()}
                           className="p-1.5 rounded-lg hover:bg-brand-100 transition-colors flex-shrink-0 ml-2"
                         >
                           <LogOut size={14} className="text-brand-400" />
                         </button>
                       </div>
                     ) : (
-                      <div className="space-y-3">
-                        <div className="bg-gray-50 rounded-2xl p-4">
-                          <label className="block text-sm font-semibold text-gray-700 mb-2">Seu nome (opcional)</label>
-                          <input
-                            value={name}
-                            onChange={(e) => setName(e.target.value)}
-                            placeholder="Para identificar seu pedido"
-                            className="w-full bg-white border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-400 transition-all"
-                          />
-                        </div>
-                        {cashbackEnabled && (
-                          <button
-                            onClick={() => setAuthOpen(true)}
-                            className="w-full flex items-center justify-between bg-amber-50 border border-amber-100 rounded-2xl px-4 py-3 text-sm"
-                          >
-                            <div className="flex items-center gap-2 min-w-0">
-                              <Coins size={16} className="text-amber-500 flex-shrink-0" />
-                              <span className="font-semibold text-amber-800 truncate">
-                                Entre e ganhe {Math.round(cashbackRate * 100)}% de cashback
-                              </span>
-                            </div>
-                            <ChevronRight size={14} className="text-amber-400 flex-shrink-0 ml-2" />
-                          </button>
-                        )}
+                      <div className="bg-gray-50 rounded-2xl p-4">
+                        <label className="block text-sm font-semibold text-gray-700 mb-2">Seu nome (opcional)</label>
+                        <input
+                          value={name}
+                          onChange={(e) => setName(e.target.value)}
+                          placeholder="Para identificar seu pedido"
+                          className="w-full bg-white border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-400 transition-all"
+                        />
                       </div>
                     )}
 
-                    {/* Cashback toggle — only shown when restaurant has cashback enabled */}
-                    {cashbackEnabled && isAuthenticated() && cashbackAvailable > 0 && (
-                      <button
-                        onClick={() => setUseCashback(!useCashback)}
-                        className={cn(
-                          'w-full flex items-center gap-3 rounded-2xl px-4 py-3 text-sm border-2 transition-all',
-                          useCashback ? 'border-brand-400 bg-brand-50' : 'border-gray-100 bg-gray-50'
-                        )}
-                      >
-                        <Coins size={15} className={cn('flex-shrink-0', useCashback ? 'text-brand-500' : 'text-gray-400')} />
-                        <span className={cn('font-semibold flex-1 min-w-0 text-left truncate', useCashback ? 'text-brand-700' : 'text-gray-600')}>
-                          Usar cashback ({formatCurrency(cashbackAvailable)})
-                        </span>
-                        <div className={cn(
-                          'w-9 h-5 rounded-full transition-colors relative flex-shrink-0',
-                          useCashback ? 'bg-brand-500' : 'bg-gray-300'
-                        )}>
-                          <span className={cn(
-                            'absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform',
-                            useCashback ? 'translate-x-[18px]' : 'translate-x-0.5'
-                          )} />
+                    {/* Delivery address form */}
+                    {isDelivery && (
+                      <div className="bg-blue-50 rounded-2xl p-4 border border-blue-100 space-y-2.5">
+                        <div className="flex items-center gap-2 mb-1">
+                          <MapPin size={15} className="text-blue-500" />
+                          <span className="text-sm font-bold text-blue-800">Endereço de entrega</span>
                         </div>
-                      </button>
+                        <div className="flex gap-2">
+                          <input
+                            value={address.street}
+                            onChange={(e) => setAddr('street', e.target.value)}
+                            placeholder="Rua / Av. *"
+                            className="flex-1 bg-white border border-blue-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
+                          />
+                          <input
+                            value={address.number}
+                            onChange={(e) => setAddr('number', e.target.value)}
+                            placeholder="Nº *"
+                            className="w-20 bg-white border border-blue-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
+                          />
+                        </div>
+                        <input
+                          value={address.complement}
+                          onChange={(e) => setAddr('complement', e.target.value)}
+                          placeholder="Complemento (apto, bloco…)"
+                          className="w-full bg-white border border-blue-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
+                        />
+                        <input
+                          value={address.zipCode}
+                          onChange={(e) => setAddr('zipCode', e.target.value)}
+                          placeholder="CEP *"
+                          className="w-full bg-white border border-blue-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
+                        />
+                        <input
+                          value={address.reference}
+                          onChange={(e) => setAddr('reference', e.target.value)}
+                          placeholder="Ponto de referência"
+                          className="w-full bg-white border border-blue-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
+                        />
+                      </div>
                     )}
 
                     {/* Items */}
@@ -260,39 +300,33 @@ export function CartDrawer({ open, onClose, restaurantSlug, cashbackEnabled = fa
 
                   {/* Footer */}
                   <div className="p-5 border-t border-gray-100 space-y-3 flex-shrink-0">
-                    {(promoSavings > 0 || cashbackDiscount > 0) && (
-                      <div className="flex items-center justify-between text-sm">
-                        <span className="text-gray-500">Subtotal</span>
-                        <span className="text-gray-500">{formatCurrency(baseTotal)}</span>
-                      </div>
-                    )}
                     {promoSavings > 0 && (
-                      <div className="flex items-center justify-between text-sm">
-                        <span className="text-emerald-600 font-medium">Promoção aplicada</span>
-                        <span className="text-emerald-600 font-medium">-{formatCurrency(promoSavings)}</span>
-                      </div>
-                    )}
-                    {cashbackDiscount > 0 && (
-                      <div className="flex items-center justify-between text-sm">
-                        <span className="text-brand-600 font-medium">Cashback aplicado</span>
-                        <span className="text-brand-600 font-medium">-{formatCurrency(cashbackDiscount)}</span>
-                      </div>
+                      <>
+                        <div className="flex items-center justify-between text-sm">
+                          <span className="text-gray-500">Subtotal</span>
+                          <span className="text-gray-500">{formatCurrency(baseTotal)}</span>
+                        </div>
+                        <div className="flex items-center justify-between text-sm">
+                          <span className="text-emerald-600 font-medium">Promoção aplicada</span>
+                          <span className="text-emerald-600 font-medium">-{formatCurrency(promoSavings)}</span>
+                        </div>
+                      </>
                     )}
                     <div className="flex items-center justify-between">
                       <span className="text-gray-500 text-sm">Total</span>
-                      <span className="font-bold text-xl text-gray-900">{formatCurrency(orderTotal)}</span>
+                      <span className="font-bold text-xl text-gray-900">{formatCurrency(subtotal)}</span>
                     </div>
-                    <Button onClick={handlePlaceOrder} loading={loading} className="w-full" size="lg">
+                    {cashbackEnabled && (
+                      <p className="text-center text-xs text-gray-400">
+                        Você ganha{' '}
+                        <span className="text-brand-500 font-semibold">{formatCurrency(subtotal * cashbackRate)}</span>{' '}
+                        de cashback após o pagamento
+                      </p>
+                    )}
+                    <Button onClick={handlePlaceOrder} loading={loading} disabled={isDelivery && !addressValid} className="w-full" size="lg">
                       Confirmar pedido
                       <ChevronRight size={18} />
                     </Button>
-                    {cashbackEnabled && isAuthenticated() && (
-                      <p className="text-center text-xs text-gray-400">
-                        Você vai ganhar{' '}
-                        <span className="text-brand-500 font-semibold">{formatCurrency(orderTotal * cashbackRate)}</span>{' '}
-                        de cashback neste pedido
-                      </p>
-                    )}
                   </div>
                 </>
               )}

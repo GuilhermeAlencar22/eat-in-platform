@@ -142,7 +142,7 @@ export default function OrderPage({ params }: OrderPageProps) {
         order.status === 'READY' ? 'bg-emerald-500' : 'bg-brand-500'
       )}>
         <div className="flex items-center gap-3 pt-4 pb-4">
-          <Link href={`/menu/${params.slug}`} className="w-8 h-8 bg-white/20 rounded-full flex items-center justify-center">
+          <Link href={order.tableId ? `/menu/${params.slug}?table=${order.tableId}` : `/menu/${params.slug}`} className="w-8 h-8 bg-white/20 rounded-full flex items-center justify-center">
             <ArrowLeft size={16} className="text-white" />
           </Link>
           <div>
@@ -284,7 +284,7 @@ export default function OrderPage({ params }: OrderPageProps) {
         {order.tableId && !isCancelled && (
           <div className="space-y-3">
             <Link
-              href={`/menu/${params.slug}`}
+              href={order.tableId ? `/menu/${params.slug}?table=${order.tableId}` : `/menu/${params.slug}`}
               className="flex items-center justify-between bg-white rounded-3xl p-5 shadow-sm border border-gray-100 hover:border-brand-200 transition-colors active:scale-[0.99]"
             >
               <div className="flex items-center gap-3">

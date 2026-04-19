@@ -1,4 +1,4 @@
-import type { Order, OrderStatus, OrderPaymentStatus } from './types'
+import type { Order, OrderStatus, OrderPaymentStatus, WaiterCallType, WaiterCallStatus } from './types'
 
 export const SOCKET_EVENTS = {
   // Connection
@@ -23,6 +23,7 @@ export const SOCKET_EVENTS = {
   // Waiter call
   CALL_WAITER: 'table:call_waiter',
   WAITER_CALL_STATUS: 'table:waiter_call_status',
+  WAITER_CALL_CANCELLED: 'table:waiter_call_cancelled',
 
   // Bill flow
   TABLE_BILL_REQUESTED: 'table:bill_requested',
@@ -34,16 +35,18 @@ export const SOCKET_EVENTS = {
 
 export interface WaiterCallPayload {
   callId: string
-  orderId: string
-  orderNumber: number
+  tableId: string
   tableNumber: number | null
-  status: 'PENDING' | 'ATTENDING' | 'DONE'
+  tableLabel?: string | null
+  type: WaiterCallType
+  status: WaiterCallStatus
+  createdAt: string
 }
 
 export interface WaiterCallStatusPayload {
   callId: string
-  orderId: string
-  status: 'PENDING' | 'ATTENDING' | 'DONE'
+  tableId: string
+  status: WaiterCallStatus
 }
 
 export interface TableBillPayload {
@@ -59,6 +62,7 @@ export interface ServerToClientEvents {
   [SOCKET_EVENTS.TABLE_ORDER_READY]: (order: Order) => void
   [SOCKET_EVENTS.CALL_WAITER]: (payload: WaiterCallPayload) => void
   [SOCKET_EVENTS.WAITER_CALL_STATUS]: (payload: WaiterCallStatusPayload) => void
+  [SOCKET_EVENTS.WAITER_CALL_CANCELLED]: (payload: WaiterCallStatusPayload) => void
   [SOCKET_EVENTS.TABLE_BILL_REQUESTED]: (payload: TableBillPayload) => void
   [SOCKET_EVENTS.TABLE_BILL_CLOSED]: (payload: { tableId: string; tableNumber: number }) => void
   [SOCKET_EVENTS.ERROR]: (message: string) => void

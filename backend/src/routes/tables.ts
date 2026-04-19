@@ -36,12 +36,35 @@ router.get('/', requireAuth, async (req, res, next) => {
       orderBy: { number: 'asc' },
       include: {
         orders: {
-          where: { status: { in: ['PENDING', 'PREPARING', 'READY'] } },
+          where: { paymentStatus: { not: 'PAID' }, status: { not: 'CANCELLED' } },
           orderBy: { createdAt: 'desc' },
-          take: 1,
+          select: { id: true, status: true, paymentStatus: true, total: true, billRequested: true },
         },
       },
     })
+
+    // Derive tableStatus from live order data and sync the DB column if stale
+    const syncPromises: Promise<unknown>[] = []
+    for (const table of tables) {
+      const unpaidOrders = table.orders.filter(
+        (o) => o.paymentStatus !== 'PAID' && Number(o.total) > 0
+      )
+      const hasBillRequest = unpaidOrders.some((o) => o.billRequested)
+      const derivedStatus = unpaidOrders.length === 0
+        ? 'FREE'
+        : hasBillRequest
+          ? 'BILL_REQUESTED'
+          : 'OCCUPIED'
+
+      if (table.tableStatus !== derivedStatus) {
+        syncPromises.push(
+          prisma.table.update({ where: { id: table.id }, data: { tableStatus: derivedStatus } })
+        )
+        table.tableStatus = derivedStatus as typeof table.tableStatus
+      }
+    }
+    if (syncPromises.length > 0) await Promise.all(syncPromises)
+
     return res.json(tables)
   } catch (err) { next(err) }
 })
