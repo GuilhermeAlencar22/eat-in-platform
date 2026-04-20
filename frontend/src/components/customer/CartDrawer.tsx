@@ -109,6 +109,10 @@ export function CartDrawer({ open, onClose, restaurantSlug, cashbackEnabled = fa
         localStorage.setItem(`eatin:active-order:${tableId}`, order.id)
       }
 
+      if (isClientFlow && restaurantSlug) {
+        localStorage.setItem(`eatin:active-delivery:${restaurantSlug}`, order.id)
+      }
+
       if (isDelivery && isAuthenticated() && customerToken) {
         api.patch('/customer/address', {
           deliveryStreet: address.street.trim(),

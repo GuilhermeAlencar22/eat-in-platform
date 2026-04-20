@@ -38,6 +38,7 @@ const createOrderSchema = z.object({
 const createPaymentSchema = z.object({
   method: z.enum(['CREDIT_CARD', 'DEBIT_CARD', 'PIX', 'CASH']),
   tip: z.number().min(0).optional().default(0),
+  cashbackToUse: z.number().min(0).optional().default(0),
   splits: z.array(
     z.object({
       name: z.string(),
@@ -434,6 +435,19 @@ router.post('/:orderId/payment', async (req, res, next) => {
     const data = createPaymentSchema.parse(req.body)
     const io: SocketServer = req.app.get('io')
 
+    // Resolve customer from token (needed for cashback)
+    let customer: { id: string; cashback: import('@prisma/client').Prisma.Decimal } | null = null
+    const authHeader = req.headers.authorization
+    if (authHeader?.startsWith('Bearer ')) {
+      try {
+        const payload = verifyCustomerToken(authHeader.slice(7))
+        customer = await prisma.customer.findUnique({
+          where: { id: payload.customerId },
+          select: { id: true, cashback: true },
+        })
+      } catch { /* guest */ }
+    }
+
     const order = await prisma.order.findUnique({
       where: { id: req.params.orderId },
       include: { payments: true, restaurant: { select: { cashbackEnabled: true, cashbackRate: true } } },
@@ -454,6 +468,20 @@ router.post('/:orderId/payment', async (req, res, next) => {
       ? round2(toNum(order.total) + tip)
       : toNum(order.total)
 
+    // Validate cashback redemption
+    const requestedCashbackToUse = round2(data.cashbackToUse ?? 0)
+    const customerBalance = customer ? toNum(customer.cashback) : 0
+    const cashbackToUse = (customer && requestedCashbackToUse > 0)
+      ? Math.min(round2(requestedCashbackToUse), round2(customerBalance), round2(orderTotalWithTip))
+      : 0
+
+    if (requestedCashbackToUse > 0 && !customer) {
+      return res.status(400).json({ error: 'Você precisa estar logado para usar cashback' })
+    }
+    if (requestedCashbackToUse > customerBalance + 0.001) {
+      return res.status(400).json({ error: 'Saldo de cashback insuficiente' })
+    }
+
     // Persist tip on order if provided
     if (tip > 0) {
       await prisma.order.update({
@@ -462,12 +490,15 @@ router.post('/:orderId/payment', async (req, res, next) => {
       })
     }
 
+    // Net amount after cashback discount
+    const netTotal = round2(orderTotalWithTip - cashbackToUse)
+
     // Determine how much is being paid now
     const amountPaid = data.splits
       ? data.splits.reduce((s, sp) => s + sp.amount, 0)
-      : orderTotalWithTip
+      : netTotal
 
-    const isFullyPaid = parseFloat(amountPaid.toFixed(2)) >= orderTotalWithTip
+    const isFullyPaid = parseFloat(amountPaid.toFixed(2)) >= netTotal - 0.01
     const paymentStatus = isFullyPaid ? 'PAID' : 'PARTIALLY_PAID'
 
     const payment = await prisma.payment.create({
@@ -489,11 +520,11 @@ router.post('/:orderId/payment', async (req, res, next) => {
       include: { splits: true },
     })
 
-    // Calculate and credit cashback to customer (only when fully paid and restaurant has cashback enabled)
+    // Calculate cashback earned on the net amount actually paid (not on the discounted cashback portion)
     const restaurantCashbackEnabled = order.restaurant?.cashbackEnabled ?? false
     const restaurantCashbackRate = toNum(order.restaurant?.cashbackRate)
     const cashbackEarned = (isFullyPaid && restaurantCashbackEnabled && restaurantCashbackRate > 0)
-      ? round2(orderTotalWithTip * restaurantCashbackRate)
+      ? round2(netTotal * restaurantCashbackRate)
       : 0
 
     const isDeliveryOrder = order.orderType === 'DELIVERY'
@@ -502,17 +533,18 @@ router.post('/:orderId/payment', async (req, res, next) => {
       where: { id: order.id },
       data: {
         paymentStatus,
-        // TABLE orders: auto-close to DELIVERED when paid
-        // DELIVERY orders: stay in current status — restaurant advances manually
+        cashbackUsed: cashbackToUse,
         ...(!isDeliveryOrder && isFullyPaid ? { status: 'DELIVERED', cashbackEarned } : {}),
         ...(isDeliveryOrder && isFullyPaid ? { cashbackEarned } : {}),
       },
     })
 
-    if (order.customerId && cashbackEarned > 0) {
+    // Debit used cashback and credit earned cashback in a single update
+    if (customer && (cashbackToUse > 0 || cashbackEarned > 0)) {
+      const delta = round2(cashbackEarned - cashbackToUse)
       await prisma.customer.update({
-        where: { id: order.customerId },
-        data: { cashback: { increment: cashbackEarned } },
+        where: { id: customer.id },
+        data: { cashback: { increment: delta } },
       })
     }
 
@@ -532,7 +564,7 @@ router.post('/:orderId/payment', async (req, res, next) => {
       order: updatedOrder,
     })
 
-    return res.json({ ...payment, cashbackEarned })
+    return res.json({ ...payment, cashbackEarned, cashbackUsed: cashbackToUse })
   } catch (err) {
     next(err)
   }

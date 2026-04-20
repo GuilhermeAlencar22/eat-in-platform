@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback, use } from 'react'
 import { useRouter } from 'next/navigation'
-import { ArrowLeft, Clock, ChefHat, Package, CheckCircle, Truck, MapPin, PartyPopper } from 'lucide-react'
+import { ArrowLeft, Clock, ChefHat, Package, CheckCircle, Truck, MapPin, PartyPopper, CreditCard, Coins } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { apiClient } from '@/lib/apiClient'
 import { connectSocket } from '@/lib/socket'
@@ -12,6 +12,8 @@ import { formatCurrency, formatTime } from '@/lib/utils'
 import { cn } from '@/lib/utils'
 import type { OrderStatus } from '@eatin/shared'
 import toast from 'react-hot-toast'
+import { PaymentModal } from '@/components/customer/PaymentModal'
+import { useCustomerAuth } from '@/store/customerAuth'
 
 interface OrderPageProps {
   params: Promise<{ slug: string; orderId: string }>
@@ -29,22 +31,45 @@ const STEP_INFO: Record<string, { icon: typeof Clock; label: string; desc: strin
 export default function ClientOrderPage({ params }: OrderPageProps) {
   const { slug, orderId } = use(params)
   const router = useRouter()
+  const { customer, updateCashback } = useCustomerAuth()
   const [order, setOrder] = useState<any>(null)
   const [loading, setLoading] = useState(true)
   const [confirming, setConfirming] = useState(false)
+  const [paymentOpen, setPaymentOpen] = useState(false)
+  const [cashbackBalance, setCashbackBalance] = useState<number>(Number(customer?.cashback ?? 0))
+  const [restaurantCashback, setRestaurantCashback] = useState<{ enabled: boolean; rate: number }>({ enabled: false, rate: 0 })
 
   const fetchOrder = useCallback(async () => {
     try {
       const { data } = await apiClient.get(`/orders/${orderId}`)
       setOrder(data)
+      if (['DELIVERED', 'CANCELLED'].includes(data.status)) {
+        localStorage.removeItem(`eatin:active-delivery:${slug}`)
+      }
     } catch {
       // silently fail
     }
-  }, [orderId])
+  }, [orderId, slug])
 
   useEffect(() => {
     fetchOrder().finally(() => setLoading(false))
   }, [fetchOrder])
+
+  // Fetch cashback balance and restaurant cashback config
+  useEffect(() => {
+    if (customer) {
+      apiClient.get('/customer/cashback').then(({ data }) => {
+        setCashbackBalance(data.cashback)
+        updateCashback(data.cashback)
+      }).catch(() => {})
+    }
+    apiClient.get(`/menu/${slug}`).then(({ data }) => {
+      setRestaurantCashback({
+        enabled: data.cashbackEnabled ?? false,
+        rate: Number(data.cashbackRate ?? 0),
+      })
+    }).catch(() => {})
+  }, [slug, customer?.id])
 
   // WebSocket — listen for status updates from restaurant side
   useEffect(() => {
@@ -53,6 +78,9 @@ export default function ClientOrderPage({ params }: OrderPageProps) {
     socket.on(SOCKET_EVENTS.ORDER_STATUS_UPDATED, ({ orderId: updatedId, status, order: updatedOrder }) => {
       if (updatedId !== orderId) return
       setOrder((prev: any) => prev ? { ...prev, status, ...(updatedOrder ?? {}) } : prev)
+      if (['DELIVERED', 'CANCELLED'].includes(status)) {
+        localStorage.removeItem(`eatin:active-delivery:${slug}`)
+      }
     })
 
     return () => {
@@ -87,14 +115,38 @@ export default function ClientOrderPage({ params }: OrderPageProps) {
     )
   }
 
+  const paymentModalOrder = { ...order, total: Number(order.total) }
   const currentStepIndex = STATUS_STEPS.indexOf(order.status as OrderStatus)
   const isCancelled = order.status === 'CANCELLED'
   const isDelivery = order.orderType === 'DELIVERY'
   const isPaid = order.paymentStatus === 'PAID'
   const canConfirm = isDelivery && isPaid && ['READY', 'PREPARING'].includes(order.status)
-  const awaitingPayment = isDelivery && !isPaid && order.status === 'READY'
+  const awaitingPayment = isDelivery && !isPaid && !isCancelled && order.status !== 'DELIVERED'
 
   return (
+    <>
+    {paymentModalOrder && (
+      <PaymentModal
+        order={paymentModalOrder as any}
+        open={paymentOpen}
+        onClose={() => setPaymentOpen(false)}
+        cashbackBalance={cashbackBalance}
+        cashbackEnabled={restaurantCashback.enabled}
+        cashbackRate={restaurantCashback.rate}
+        onSuccess={({ cashbackEarned, cashbackUsed }) => {
+          setPaymentOpen(false)
+          fetchOrder()
+          const newBalance = parseFloat((cashbackBalance - cashbackUsed + cashbackEarned).toFixed(2))
+          setCashbackBalance(newBalance)
+          updateCashback(newBalance)
+          if (cashbackEarned > 0) {
+            toast.success(`Pagamento confirmado! Você ganhou ${formatCurrency(cashbackEarned)} de cashback 🎉`)
+          } else {
+            toast.success('Pagamento confirmado!')
+          }
+        }}
+      />
+    )}
     <div className="min-h-screen bg-gray-50 pb-10">
       {/* Header */}
       <div className={cn(
@@ -120,17 +172,21 @@ export default function ClientOrderPage({ params }: OrderPageProps) {
       </div>
 
       <div className="max-w-md mx-auto px-4 pt-4 space-y-4">
-        {/* Awaiting payment notice */}
+        {/* Payment button for delivery orders */}
         <AnimatePresence>
           {awaitingPayment && (
             <motion.div
               initial={{ opacity: 0, y: -8 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -8 }}
-              className="bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3 flex items-center gap-3"
             >
-              <span className="w-2 h-2 bg-amber-400 rounded-full animate-pulse flex-shrink-0" />
-              <p className="text-amber-800 text-sm font-medium">Aguardando confirmação de pagamento pelo restaurante</p>
+              <button
+                onClick={() => setPaymentOpen(true)}
+                className="w-full bg-brand-500 hover:bg-brand-600 active:scale-[0.98] text-white rounded-2xl px-5 py-4 flex items-center justify-center gap-2.5 font-bold text-base shadow-lg shadow-brand-500/30 transition-all"
+              >
+                <CreditCard size={20} />
+                Pagar pedido
+              </button>
             </motion.div>
           )}
         </AnimatePresence>
@@ -154,6 +210,31 @@ export default function ClientOrderPage({ params }: OrderPageProps) {
             </motion.div>
           )}
         </AnimatePresence>
+
+        {/* Cashback info card */}
+        {(restaurantCashback.enabled || cashbackBalance > 0) && customer && (
+          <div className="bg-amber-50 border border-amber-100 rounded-2xl px-4 py-3 flex items-center gap-3">
+            <Coins size={18} className="text-amber-500 flex-shrink-0" />
+            <div className="flex-1 min-w-0">
+              {cashbackBalance > 0 && (
+                <p className="text-xs text-amber-700 font-semibold">
+                  Saldo disponível: {formatCurrency(cashbackBalance)}
+                </p>
+              )}
+              {restaurantCashback.enabled && restaurantCashback.rate > 0 && !isPaid && (
+                <p className="text-xs text-amber-600">
+                  Ganhe {(restaurantCashback.rate * 100).toFixed(0)}% de cashback neste pedido
+                  {' '}(≈ {formatCurrency(Number(order.total) * restaurantCashback.rate)})
+                </p>
+              )}
+              {isPaid && Number(order.cashbackEarned) > 0 && (
+                <p className="text-xs text-amber-700 font-semibold">
+                  🎉 Você ganhou {formatCurrency(Number(order.cashbackEarned))} de cashback!
+                </p>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Delivered celebration */}
         <AnimatePresence>
@@ -261,5 +342,6 @@ export default function ClientOrderPage({ params }: OrderPageProps) {
         </div>
       </div>
     </div>
+    </>
   )
 }

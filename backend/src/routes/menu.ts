@@ -153,7 +153,8 @@ router.get('/:slug', async (req, res, next) => {
       },
     })
     if (!restaurant) return res.status(404).json({ error: 'Restaurante não encontrado' })
-    return res.json(restaurant)
+    const cuisineType = (() => { try { return restaurant.cuisineType ? JSON.parse(restaurant.cuisineType) : [] } catch { return restaurant.cuisineType ? [restaurant.cuisineType] : [] } })()
+    return res.json({ ...restaurant, cuisineType })
   } catch (err) { next(err) }
 })
 

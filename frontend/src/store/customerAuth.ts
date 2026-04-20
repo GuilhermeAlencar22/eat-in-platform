@@ -22,11 +22,13 @@ export const useCustomerAuth = create<CustomerAuthStore>()(
 
       login: (token, customer) => {
         localStorage.setItem('eatin:customer-token', token)
+        document.cookie = `eatin:customer-token=${token}; path=/; max-age=604800`
         set({ token, customer })
       },
 
       logout: () => {
         localStorage.removeItem('eatin:customer-token')
+        document.cookie = 'eatin:customer-token=; path=/; max-age=0'
         set({ token: null, customer: null })
       },
 

@@ -5,7 +5,7 @@ import Image from 'next/image'
 import {
   ArrowLeft, MapPin, Clock, Megaphone, Tag,
   UtensilsCrossed, CalendarDays, ChevronRight,
-  PawPrint, Wind, Accessibility, Car, Star,
+  PawPrint, Wind, Accessibility, Car, Star, Package,
 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { apiClient } from '@/lib/apiClient'
@@ -33,7 +33,7 @@ interface RestaurantInfo {
   phone?: string
   openingHours?: string
   isOpen: boolean
-  cuisineType?: string
+  cuisineType?: string | string[]
   petFriendly: boolean
   smokingArea: boolean
   accessible: boolean
@@ -52,6 +52,19 @@ export default function ClientRestaurantPage({ params }: { params: { slug: strin
   const [restaurant, setRestaurant] = useState<RestaurantInfo | null>(null)
   const [reviews, setReviews] = useState<ReviewSummary>({ avg: null, total: 0 })
   const [loading, setLoading] = useState(true)
+  const [activeOrderId, setActiveOrderId] = useState<string | null>(null)
+
+  useEffect(() => {
+    const saved = localStorage.getItem(`eatin:active-delivery:${params.slug}`)
+    if (!saved) return
+    apiClient.get(`/orders/${saved}`).then(({ data }) => {
+      if (!['DELIVERED', 'CANCELLED'].includes(data.status)) {
+        setActiveOrderId(saved)
+      } else {
+        localStorage.removeItem(`eatin:active-delivery:${params.slug}`)
+      }
+    }).catch(() => {})
+  }, [params.slug])
 
   useEffect(() => {
     apiClient.get(`/menu/${params.slug}`).then(({ data }) => {
@@ -108,11 +121,11 @@ export default function ClientRestaurantPage({ params }: { params: { slug: strin
           <div className="flex-1 min-w-0">
             <h1 className="text-white text-2xl font-extrabold leading-tight drop-shadow">{restaurant.name}</h1>
             <div className="flex items-center gap-3 mt-1 flex-wrap">
-              {restaurant.cuisineType && (
-                <span className="text-white/80 text-xs font-medium bg-white/15 px-2 py-0.5 rounded-full">
-                  {restaurant.cuisineType}
+              {restaurant.cuisineType && (Array.isArray(restaurant.cuisineType) ? restaurant.cuisineType : [restaurant.cuisineType]).map((c) => (
+                <span key={c} className="text-white/80 text-xs font-medium bg-white/15 px-2 py-0.5 rounded-full">
+                  {c}
                 </span>
-              )}
+              ))}
               {restaurant.address && (
                 <span className="text-white/80 text-xs flex items-center gap-1">
                   <MapPin size={10} />{restaurant.address}
@@ -129,6 +142,19 @@ export default function ClientRestaurantPage({ params }: { params: { slug: strin
       </div>
 
       <div className="max-w-xl mx-auto px-4 pt-5 space-y-4 pb-10">
+        {activeOrderId && (
+          <button
+            onClick={() => router.push(`/client/restaurant/${params.slug}/pedido/${activeOrderId}`)}
+            className="w-full flex items-center gap-3 bg-brand-50 border border-brand-200 rounded-2xl px-4 py-3 text-left hover:bg-brand-100 transition-all"
+          >
+            <span className="w-2 h-2 bg-brand-500 rounded-full animate-pulse flex-shrink-0" />
+            <div className="flex-1">
+              <p className="text-brand-800 text-sm font-bold">Você tem um pedido em andamento</p>
+              <p className="text-brand-600 text-xs">Toque para acompanhar</p>
+            </div>
+            <Package size={16} className="text-brand-500 flex-shrink-0" />
+          </button>
+        )}
         {/* Status + rating row */}
         <div className="flex gap-3">
           <div className={cn(

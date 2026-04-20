@@ -420,9 +420,8 @@ export default function OrderPage({ params }: OrderPageProps) {
           order={order}
           open={paymentOpen}
           onClose={() => setPaymentOpen(false)}
-          onSuccess={() => {
+          onSuccess={(_result) => {
             setPaymentOpen(false)
-            // Clear persisted active order since it's now paid
             if (order.tableId) {
               localStorage.removeItem(`eatin:active-order:${order.tableId}`)
             }

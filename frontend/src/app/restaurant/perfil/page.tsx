@@ -17,7 +17,7 @@ interface RestaurantProfile {
   address: string | null
   phone: string | null
   openingHours: string | null
-  cuisineType: string | null
+  cuisineType: string[]
   isOpen: boolean
   petFriendly: boolean
   smokingArea: boolean
@@ -163,6 +163,11 @@ function ImageUploader({
 
 const inputClass = 'w-full bg-white border border-gray-200 rounded-xl px-4 py-2.5 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-gray-900'
 
+const CUISINE_OPTIONS = [
+  'Italiana', 'Brasileira', 'Bar/Boteco', 'Cafeteria',
+  'Japonesa', 'Árabe', 'Fast Food', 'Pizzaria', 'Vegana',
+]
+
 export default function PerfilPage() {
   const [form, setForm] = useState<Omit<RestaurantProfile, 'id' | 'name' | 'slug'>>({
     description: '',
@@ -171,7 +176,7 @@ export default function PerfilPage() {
     address: '',
     phone: '',
     openingHours: '',
-    cuisineType: '',
+    cuisineType: [] as string[],
     isOpen: true,
     petFriendly: false,
     smokingArea: false,
@@ -197,7 +202,7 @@ export default function PerfilPage() {
         address: data.address ?? '',
         phone: data.phone ?? '',
         openingHours: data.openingHours ?? '',
-        cuisineType: data.cuisineType ?? '',
+        cuisineType: Array.isArray(data.cuisineType) ? data.cuisineType : [],
         isOpen: data.isOpen,
         petFriendly: data.petFriendly,
         smokingArea: data.smokingArea,
@@ -220,7 +225,7 @@ export default function PerfilPage() {
         address: form.address || null,
         phone: form.phone || null,
         openingHours: form.openingHours || null,
-        cuisineType: form.cuisineType || null,
+        cuisineType: form.cuisineType.length > 0 ? form.cuisineType : null,
       })
       setSaved(true)
       setTimeout(() => setSaved(false), 2500)
@@ -344,12 +349,38 @@ export default function PerfilPage() {
                 <p className="text-xs text-gray-400 text-right">{(form.description ?? '').length}/500</p>
               </Field>
               <Field label="Tipo de culinária">
-                <input
-                  value={form.cuisineType ?? ''}
-                  onChange={(e) => set('cuisineType', e.target.value)}
-                  placeholder="Ex: Italiana, Japonesa, Hambúrgueria..."
-                  className={inputClass}
-                />
+                <div className="flex flex-wrap gap-2">
+                  {CUISINE_OPTIONS.map((option) => {
+                    const selected = form.cuisineType.includes(option)
+                    return (
+                      <button
+                        key={option}
+                        type="button"
+                        onClick={() =>
+                          set(
+                            'cuisineType',
+                            selected
+                              ? form.cuisineType.filter((c) => c !== option)
+                              : [...form.cuisineType, option]
+                          )
+                        }
+                        className={cn(
+                          'px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-all',
+                          selected
+                            ? 'bg-gray-900 text-white border-gray-900'
+                            : 'bg-white text-gray-500 border-gray-200 hover:border-gray-400'
+                        )}
+                      >
+                        {option}
+                      </button>
+                    )
+                  })}
+                </div>
+                {form.cuisineType.length > 0 && (
+                  <p className="text-xs text-gray-400 mt-1">
+                    Selecionado: {form.cuisineType.join(', ')}
+                  </p>
+                )}
               </Field>
               <Field label="Endereço">
                 <input

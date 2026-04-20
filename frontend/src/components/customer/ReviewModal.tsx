@@ -11,7 +11,7 @@ import toast from 'react-hot-toast'
 interface ReviewModalProps {
   open: boolean
   orderId: string
-  onClose: () => void
+  onClose: (rating?: number) => void
 }
 
 export function ReviewModal({ open, orderId, onClose }: ReviewModalProps) {
@@ -35,7 +35,7 @@ export function ReviewModal({ open, orderId, onClose }: ReviewModalProps) {
       }, { headers })
 
       toast.success('Avaliação enviada!')
-      onClose()
+      onClose(rating)
     } catch (err: any) {
       const msg = err?.response?.data?.error ?? 'Erro ao enviar avaliação'
       toast.error(msg)

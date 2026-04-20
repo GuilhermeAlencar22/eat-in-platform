@@ -187,8 +187,28 @@ export default function KitchenPage() {
     }
   }
 
+  async function markPaid(order: Order) {
+    setUpdatingId(order.id)
+    try {
+      await api.patch(`/kitchen/orders/${order.id}/mark-paid`, { method: 'CASH' })
+      toast.success(`Pedido #${order.number} marcado como pago`)
+    } catch {
+      toast.error('Erro ao registrar pagamento')
+      fetchOrders()
+    } finally {
+      setUpdatingId(null)
+    }
+  }
+
   const ordersByStatus = (status: OrderStatus) =>
-    orders.filter((o) => o.status === status)
+    orders
+      .filter((o) => o.status === status)
+      .sort((a, b) => {
+        const tA = new Date(a.createdAt).getTime()
+        const tB = new Date(b.createdAt).getTime()
+        // Delivered: most recent first. Active: oldest first (FIFO queue)
+        return status === 'DELIVERED' ? tB - tA : tA - tB
+      })
 
   return (
     <RestaurantLayout>
@@ -314,6 +334,7 @@ export default function KitchenPage() {
                         key={order.id}
                         order={order}
                         onAdvance={() => advanceStatus(order)}
+                        onMarkPaid={() => markPaid(order)}
                         loading={updatingId === order.id}
                         actionLabel={STATUS_ACTION_LABEL[order.status as OrderStatus]}
                       />
@@ -340,15 +361,18 @@ function KitchenOrderCard({
   onAdvance,
   loading,
   actionLabel,
+  onMarkPaid,
 }: {
   order: Order
   onAdvance: () => void
   loading: boolean
   actionLabel?: string
+  onMarkPaid?: () => void
 }) {
   const elapsed = minutesSince(order.createdAt)
   const isDelivered = order.status === 'DELIVERED'
   const isUrgent = elapsed >= 15 && !isDelivered
+  const isDeliveryUnpaid = order.orderType === 'DELIVERY' && (order as any).paymentStatus !== 'PAID' && order.status === 'READY'
 
   const deliveredMinsAgo = isDelivered ? minutesSince((order as any).updatedAt ?? order.createdAt) : 0
   const deliveredLabel = deliveredMinsAgo < 60
@@ -444,7 +468,16 @@ function KitchenOrderCard({
       )}
 
       {/* Action */}
-      {actionLabel && (
+      {isDeliveryUnpaid && onMarkPaid && (
+        <button
+          onClick={onMarkPaid}
+          disabled={loading}
+          className="w-full py-2.5 rounded-xl text-sm font-bold bg-amber-500 hover:bg-amber-600 text-white transition-all disabled:opacity-50"
+        >
+          {loading ? '...' : 'Registrar pagamento'}
+        </button>
+      )}
+      {actionLabel && !isDeliveryUnpaid && (
         <button
           onClick={onAdvance}
           disabled={loading}

@@ -78,6 +78,8 @@ router.get('/me', requireCustomer, async (req, res, next) => {
             items: { include: { menuItem: true } },
             table: true,
             payments: true,
+            review: { select: { id: true, rating: true } },
+            restaurant: { select: { id: true, name: true, slug: true, logo: true } },
           },
         },
       },
@@ -112,6 +114,40 @@ router.patch('/address', requireCustomer, async (req, res, next) => {
   } catch (err) { next(err) }
 })
 
+// PATCH /api/customer/password — change password
+router.patch('/password', requireCustomer, async (req, res, next) => {
+  try {
+    const { currentPassword, newPassword } = z.object({
+      currentPassword: z.string().min(1),
+      newPassword: z.string().min(6),
+    }).parse(req.body)
+
+    const customer = await prisma.customer.findUnique({ where: { id: req.customer!.customerId } })
+    if (!customer) return res.status(404).json({ error: 'Cliente não encontrado' })
+
+    const valid = await bcrypt.compare(currentPassword, customer.password)
+    if (!valid) return res.status(401).json({ error: 'Senha atual incorreta' })
+
+    await prisma.customer.update({
+      where: { id: customer.id },
+      data: { password: await bcrypt.hash(newPassword, 10) },
+    })
+    return res.json({ ok: true })
+  } catch (err) { next(err) }
+})
+
+// GET /api/customer/cashback — return authenticated customer's cashback balance
+router.get('/cashback', requireCustomer, async (req, res, next) => {
+  try {
+    const customer = await prisma.customer.findUnique({
+      where: { id: req.customer!.customerId },
+      select: { cashback: true },
+    })
+    if (!customer) return res.status(404).json({ error: 'Cliente não encontrado' })
+    return res.json({ cashback: Number(customer.cashback) })
+  } catch (err) { next(err) }
+})
+
 // GET /api/customer/restaurants — public list for client dashboard
 router.get('/restaurants', async (req, res, next) => {
   try {
@@ -136,10 +172,15 @@ router.get('/restaurants', async (req, res, next) => {
         openingHours: true,
         isOpen: true,
         cashbackEnabled: true,
+        cuisineType: true,
       },
       orderBy: { name: 'asc' },
     })
-    return res.json(restaurants)
+    const parsed = restaurants.map((r) => ({
+      ...r,
+      cuisineType: (() => { try { return r.cuisineType ? JSON.parse(r.cuisineType) : [] } catch { return r.cuisineType ? [r.cuisineType] : [] } })(),
+    }))
+    return res.json(parsed)
   } catch (err) { next(err) }
 })
 

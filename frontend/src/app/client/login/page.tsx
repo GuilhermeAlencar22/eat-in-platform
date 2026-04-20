@@ -40,71 +40,102 @@ export default function ClientLoginPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 flex items-center justify-center px-4">
+    <div className="min-h-screen bg-gray-50 flex flex-col items-center justify-center px-4 py-12">
+      <div className="w-full max-w-sm mb-2">
+        <a href="/" className="inline-flex items-center gap-1 text-sm text-gray-400 hover:text-gray-700 transition-colors">
+          ← Voltar
+        </a>
+      </div>
+
       <div className="w-full max-w-sm">
-        <div className="flex flex-col items-center mb-8">
-          <div className="w-14 h-14 bg-brand-500 rounded-2xl flex items-center justify-center mb-4 shadow-lg">
-            <Utensils size={24} className="text-white" />
-          </div>
-          <h1 className="text-2xl font-extrabold text-gray-900">Eat In</h1>
-          <p className="text-gray-500 text-sm mt-1">Descubra restaurantes perto de você</p>
-        </div>
-
-        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
-          {/* Tab switcher */}
-          <div className="flex gap-1 bg-gray-100 p-1 rounded-xl mb-6">
-            {(['login', 'register'] as const).map((t) => (
-              <button
-                key={t}
-                onClick={() => setTab(t)}
-                className={cn(
-                  'flex-1 py-2 rounded-lg text-sm font-semibold transition-all',
-                  tab === t ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
-                )}
-              >
-                {t === 'login' ? 'Entrar' : 'Cadastrar'}
-              </button>
-            ))}
+        <div className="w-full max-w-sm">
+          {/* Logo + título */}
+          <div className="flex flex-col items-center mb-8">
+            <div className="w-16 h-16 bg-brand-500 rounded-2xl flex items-center justify-center mb-4 shadow-lg shadow-brand-200">
+              <Utensils size={28} className="text-white" />
+            </div>
+            <h1 className="text-2xl font-extrabold text-gray-900">Eat In</h1>
+            <p className="text-gray-500 text-sm mt-1 text-center">
+              {tab === 'login' ? 'Bem-vindo de volta! 👋' : 'Crie sua conta e comece a pedir'}
+            </p>
           </div>
 
-          <form onSubmit={submit} className="space-y-3">
-            {tab === 'register' && (
-              <input
-                required
-                placeholder="Seu nome"
-                value={form.name}
-                onChange={(e) => setField('name', e.target.value)}
-                className={inputCls}
-              />
-            )}
-            <input
-              required
-              type="email"
-              placeholder="E-mail"
-              value={form.email}
-              onChange={(e) => setField('email', e.target.value)}
-              className={inputCls}
-            />
-            <input
-              required
-              type="password"
-              placeholder="Senha"
-              value={form.password}
-              onChange={(e) => setField('password', e.target.value)}
-              className={inputCls}
-            />
-            {tab === 'register' && (
-              <input
-                placeholder="Telefone (opcional)"
-                value={form.phone}
-                onChange={(e) => setField('phone', e.target.value)}
-                className={inputCls}
-              />
-            )}
-            <Button type="submit" className="w-full mt-2" disabled={loading}>
-              {loading ? 'Aguarde...' : tab === 'login' ? 'Entrar' : 'Criar conta'}
-            </Button>
-          </form>
+          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
+            {/* Tab switcher */}
+            <div className="flex gap-1 bg-gray-100 p-1 rounded-xl mb-6">
+              {(['login', 'register'] as const).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setTab(t)}
+                  className={cn(
+                    'flex-1 py-2 rounded-lg text-sm font-semibold transition-all',
+                    tab === t ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
+                  )}
+                >
+                  {t === 'login' ? 'Entrar' : 'Cadastrar'}
+                </button>
+              ))}
+            </div>
+
+            <form onSubmit={submit} className="space-y-3">
+              {tab === 'register' && (
+                <div>
+                  <label className="block text-xs font-semibold text-gray-600 mb-1.5 uppercase tracking-wide">Nome</label>
+                  <input
+                    required
+                    placeholder="Seu nome completo"
+                    value={form.name}
+                    onChange={(e) => setField('name', e.target.value)}
+                    className={inputCls}
+                  />
+                </div>
+              )}
+              <div>
+                <label className="block text-xs font-semibold text-gray-600 mb-1.5 uppercase tracking-wide">E-mail</label>
+                <input
+                  required
+                  type="email"
+                  placeholder="voce@email.com"
+                  value={form.email}
+                  onChange={(e) => setField('email', e.target.value)}
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-600 mb-1.5 uppercase tracking-wide">Senha</label>
+                <input
+                  required
+                  type="password"
+                  placeholder="••••••••"
+                  value={form.password}
+                  onChange={(e) => setField('password', e.target.value)}
+                  className={inputCls}
+                />
+              </div>
+              {tab === 'register' && (
+                <div>
+                  <label className="block text-xs font-semibold text-gray-600 mb-1.5 uppercase tracking-wide">Telefone <span className="text-gray-400 normal-case font-normal">(opcional)</span></label>
+                  <input
+                    placeholder="(11) 99999-9999"
+                    value={form.phone}
+                    onChange={(e) => setField('phone', e.target.value)}
+                    className={inputCls}
+                  />
+                </div>
+              )}
+              <Button type="submit" className="w-full mt-3 !py-3 !text-sm !font-semibold" disabled={loading}>
+                {loading ? 'Aguarde...' : tab === 'login' ? 'Entrar na conta' : 'Criar minha conta'}
+              </Button>
+            </form>
+          </div>
+
+          <p className="text-center text-xs text-gray-400 mt-5">
+            É um restaurante?{' '}
+            <a href="/restaurant/login" className="text-brand-500 font-semibold hover:underline">
+              Acesse aqui
+            </a>
+          </p>
         </div>
       </div>
     </div>

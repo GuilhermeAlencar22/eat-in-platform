@@ -70,7 +70,9 @@ export default function OrdersPage() {
 
     socket.on(SOCKET_EVENTS.ORDER_STATUS_UPDATED, ({ orderId, status, order }) => {
       setOrders((prev) =>
-        prev.map((o) => (o.id === orderId ? { ...o, ...order, status } : o))
+        prev
+          .map((o) => (o.id === orderId ? { ...o, ...order, status } : o))
+          .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
       )
     })
 
@@ -127,15 +129,17 @@ export default function OrdersPage() {
     }
   }
 
-  const filtered = orders.filter((o) => {
-    const matchesStatus = statusFilter === 'ALL' || o.status === statusFilter
-    const matchesSearch =
-      !search ||
-      String(o.number).includes(search) ||
-      String(o.table?.number).includes(search) ||
-      (o.customerName?.toLowerCase() ?? '').includes(search.toLowerCase())
-    return matchesStatus && matchesSearch
-  })
+  const filtered = orders
+    .filter((o) => {
+      const matchesStatus = statusFilter === 'ALL' || o.status === statusFilter
+      const matchesSearch =
+        !search ||
+        String(o.number).includes(search) ||
+        String(o.table?.number).includes(search) ||
+        (o.customerName?.toLowerCase() ?? '').includes(search.toLowerCase())
+      return matchesStatus && matchesSearch
+    })
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
 
   return (
     <RestaurantLayout>

@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { X, CreditCard, Smartphone, Banknote, Users, Percent } from 'lucide-react'
+import { X, CreditCard, Smartphone, Banknote, Users, Percent, Coins } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import type { Order, PaymentMethod } from '@eatin/shared'
 import { formatCurrency } from '@/lib/utils'
@@ -14,7 +14,10 @@ interface PaymentModalProps {
   order: Order
   open: boolean
   onClose: () => void
-  onSuccess: () => void
+  onSuccess: (result: { cashbackEarned: number; cashbackUsed: number }) => void
+  cashbackBalance?: number
+  cashbackEnabled?: boolean
+  cashbackRate?: number
 }
 
 const PAYMENT_METHODS = [
@@ -32,7 +35,7 @@ const TIP_OPTIONS = [
   { label: 'Outro', value: -1 },
 ]
 
-export function PaymentModal({ order, open, onClose, onSuccess }: PaymentModalProps) {
+export function PaymentModal({ order, open, onClose, onSuccess, cashbackBalance = 0, cashbackEnabled = false, cashbackRate = 0 }: PaymentModalProps) {
   const [method, setMethod] = useState<PaymentMethod>('PIX')
   const [splitMode, setSplitMode] = useState(false)
   const [splitCount, setSplitCount] = useState(2)
@@ -40,13 +43,21 @@ export function PaymentModal({ order, open, onClose, onSuccess }: PaymentModalPr
   const [tipPercent, setTipPercent] = useState(0)
   const [customTip, setCustomTip] = useState('')
   const [showCustomTip, setShowCustomTip] = useState(false)
+  const [useCashback, setUseCashback] = useState(false)
   const [loading, setLoading] = useState(false)
 
   const baseTotal = order.total
   const tipAmount = showCustomTip
     ? parseFloat(customTip || '0')
     : parseFloat(((baseTotal * tipPercent) / 100).toFixed(2))
-  const grandTotal = baseTotal + (isNaN(tipAmount) ? 0 : tipAmount)
+  const totalWithTip = baseTotal + (isNaN(tipAmount) ? 0 : tipAmount)
+  const cashbackToUse = (useCashback && cashbackBalance > 0)
+    ? Math.min(parseFloat(cashbackBalance.toFixed(2)), parseFloat(totalWithTip.toFixed(2)))
+    : 0
+  const grandTotal = Math.max(0, parseFloat((totalWithTip - cashbackToUse).toFixed(2)))
+  const cashbackWillEarn = (cashbackEnabled && cashbackRate > 0)
+    ? parseFloat((grandTotal * cashbackRate).toFixed(2))
+    : 0
   const splitAmount = grandTotal / splitCount
 
   function handleTipSelect(value: number) {
@@ -76,13 +87,14 @@ export function PaymentModal({ order, open, onClose, onSuccess }: PaymentModalPr
           }))
         : undefined
 
-      await api.post(`/orders/${order.id}/payment`, {
+      const { data } = await api.post(`/orders/${order.id}/payment`, {
         method,
         splits,
         tip: resolvedTip,
+        cashbackToUse,
       })
       toast.success('Pagamento realizado com sucesso!')
-      onSuccess()
+      onSuccess({ cashbackEarned: data.cashbackEarned ?? 0, cashbackUsed: data.cashbackUsed ?? 0 })
     } catch (err: any) {
       toast.error(err?.response?.data?.error ?? 'Erro no pagamento')
     } finally {
@@ -120,14 +132,58 @@ export function PaymentModal({ order, open, onClose, onSuccess }: PaymentModalPr
               <div className="bg-gradient-to-br from-brand-500 to-brand-600 rounded-2xl p-5 text-white">
                 <p className="text-sm opacity-80">Pedido #{order.number}</p>
                 <p className="text-4xl font-bold mt-1">{formatCurrency(grandTotal)}</p>
-                {tipAmount > 0 && (
-                  <div className="mt-2 flex items-center gap-3 text-xs opacity-80">
-                    <span>Consumo: {formatCurrency(baseTotal)}</span>
-                    <span>+</span>
-                    <span>Gorjeta: {formatCurrency(tipAmount)}</span>
-                  </div>
+                <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs opacity-80">
+                  {tipAmount > 0 && (
+                    <>
+                      <span>Consumo: {formatCurrency(baseTotal)}</span>
+                      <span>+</span>
+                      <span>Gorjeta: {formatCurrency(tipAmount)}</span>
+                    </>
+                  )}
+                  {cashbackToUse > 0 && (
+                    <>
+                      {tipAmount > 0 && <span>−</span>}
+                      <span>Cashback: −{formatCurrency(cashbackToUse)}</span>
+                    </>
+                  )}
+                </div>
+                {cashbackWillEarn > 0 && (
+                  <p className="mt-2 text-xs opacity-90 font-medium">
+                    🎉 Você vai ganhar {formatCurrency(cashbackWillEarn)} de cashback
+                  </p>
                 )}
               </div>
+
+              {/* Cashback section */}
+              {cashbackEnabled && cashbackBalance > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setUseCashback(!useCashback)}
+                  className={cn(
+                    'w-full flex items-center gap-3 p-4 rounded-2xl border-2 transition-all',
+                    useCashback ? 'border-amber-400 bg-amber-50' : 'border-gray-100 bg-gray-50'
+                  )}
+                >
+                  <div className={cn('w-10 h-10 rounded-xl flex items-center justify-center', useCashback ? 'bg-amber-100' : 'bg-white')}>
+                    <Coins size={18} className={useCashback ? 'text-amber-600' : 'text-gray-500'} />
+                  </div>
+                  <div className="text-left flex-1">
+                    <p className={cn('font-semibold text-sm', useCashback ? 'text-amber-700' : 'text-gray-700')}>
+                      Usar cashback disponível
+                    </p>
+                    <p className="text-xs text-gray-400">
+                      Saldo: {formatCurrency(cashbackBalance)}
+                      {useCashback && cashbackToUse > 0 && ` → usando ${formatCurrency(cashbackToUse)}`}
+                    </p>
+                  </div>
+                  <div className={cn(
+                    'w-5 h-5 rounded-full border-2 flex items-center justify-center flex-shrink-0',
+                    useCashback ? 'border-amber-400 bg-amber-400' : 'border-gray-300'
+                  )}>
+                    {useCashback && <div className="w-2 h-2 rounded-full bg-white" />}
+                  </div>
+                </button>
+              )}
 
               {/* Tip section */}
               <div>
@@ -274,10 +330,20 @@ export function PaymentModal({ order, open, onClose, onSuccess }: PaymentModalPr
             </div>
 
             <div className="p-5 pt-4 flex-shrink-0 border-t border-gray-100">
-              {tipAmount > 0 && (
-                <div className="flex items-center justify-between text-xs text-gray-500 mb-3">
-                  <span>Total com gorjeta</span>
-                  <span className="font-bold text-gray-800">{formatCurrency(grandTotal)}</span>
+              {(tipAmount > 0 || cashbackToUse > 0) && (
+                <div className="space-y-1 mb-3">
+                  {tipAmount > 0 && (
+                    <div className="flex items-center justify-between text-xs text-gray-500">
+                      <span>Subtotal + gorjeta</span>
+                      <span className="font-semibold text-gray-700">{formatCurrency(totalWithTip)}</span>
+                    </div>
+                  )}
+                  {cashbackToUse > 0 && (
+                    <div className="flex items-center justify-between text-xs text-amber-600">
+                      <span>Desconto cashback</span>
+                      <span className="font-semibold">−{formatCurrency(cashbackToUse)}</span>
+                    </div>
+                  )}
                 </div>
               )}
               <Button onClick={handlePay} loading={loading} className="w-full" size="lg">

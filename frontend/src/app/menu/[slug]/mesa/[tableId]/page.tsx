@@ -16,7 +16,7 @@ import { cn } from '@/lib/utils'
 import { formatCurrency } from '@/lib/utils'
 
 interface TablePageProps {
-  params: { slug: string; tableId: string }
+  params: Promise<{ slug: string; tableId: string }>
 }
 
 const BENEFITS = [
@@ -28,27 +28,37 @@ const BENEFITS = [
   { icon: Users, color: 'text-indigo-500 bg-indigo-50', label: 'Dividir a conta', desc: 'Pague separado facilmente' },
 ]
 
-export default function TableLandingPage({ params }: TablePageProps) {
+export default function TableLandingPage({ params: paramsPromise }: TablePageProps) {
   const [table, setTable] = useState<any>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
   const [authOpen, setAuthOpen] = useState(false)
   const [authTab, setAuthTab] = useState<'login' | 'register'>('login')
   const [showBenefits, setShowBenefits] = useState(false)
+  const [slug, setSlug] = useState('')
+  const [tableId, setTableId] = useState('')
 
   const router = useRouter()
   const setContext = useCartStore((s) => s.setContext)
   const { customer, isAuthenticated } = useCustomerAuth()
 
   useEffect(() => {
-    api.get(`/menu/${params.slug}/table/${params.tableId}`)
+    paramsPromise.then(({ slug, tableId }) => {
+      setSlug(slug)
+      setTableId(tableId)
+    })
+  }, [paramsPromise])
+
+  useEffect(() => {
+    if (!slug || !tableId) return
+    api.get(`/menu/${slug}/table/${tableId}`)
       .then(({ data }) => {
         setTable(data)
         setContext(data.restaurant.id, data.id)
       })
       .catch(() => setError(true))
       .finally(() => setLoading(false))
-  }, [params.slug, params.tableId, setContext])
+  }, [slug, tableId, setContext])
 
   // After login, proceed directly to menu
   useEffect(() => {
@@ -59,7 +69,7 @@ export default function TableLandingPage({ params }: TablePageProps) {
   }, [authOpen, isAuthenticated, table])
 
   function goToMenu() {
-    router.push(`/menu/${params.slug}?table=${params.tableId}`)
+    router.push(`/menu/${slug}?table=${tableId}`)
   }
 
   function openAuth(tab: 'login' | 'register') {
