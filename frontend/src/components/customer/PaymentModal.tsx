@@ -118,7 +118,7 @@ export function PaymentModal({ order, open, onClose, onSuccess, cashbackBalance 
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 60 }}
             transition={{ type: 'spring', damping: 25, stiffness: 300 }}
-            className="relative w-full max-w-md bg-white rounded-t-3xl sm:rounded-3xl z-10 overflow-hidden flex flex-col max-h-[90vh]"
+            className="relative w-full max-w-md bg-white rounded-t-3xl sm:rounded-3xl z-10 overflow-hidden flex flex-col max-h-[92dvh]"
           >
             <div className="flex items-center justify-between p-5 pb-4 flex-shrink-0">
               <h2 className="text-lg font-bold text-gray-900">Pagamento</h2>
@@ -201,7 +201,7 @@ export function PaymentModal({ order, open, onClose, onSuccess, cashbackBalance 
                         key={opt.label}
                         onClick={() => handleTipSelect(opt.value)}
                         className={cn(
-                          'px-3.5 py-2 rounded-xl text-xs font-semibold border-2 transition-all',
+                          'px-4 py-2.5 rounded-xl text-sm font-semibold border-2 transition-all',
                           isSelected
                             ? 'border-amber-400 bg-amber-50 text-amber-700'
                             : 'border-gray-100 bg-white text-gray-600 hover:border-gray-200'
@@ -329,7 +329,7 @@ export function PaymentModal({ order, open, onClose, onSuccess, cashbackBalance 
               </div>
             </div>
 
-            <div className="p-5 pt-4 flex-shrink-0 border-t border-gray-100">
+            <div className="p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-4 flex-shrink-0 border-t border-gray-100">
               {(tipAmount > 0 || cashbackToUse > 0) && (
                 <div className="space-y-1 mb-3">
                   {tipAmount > 0 && (

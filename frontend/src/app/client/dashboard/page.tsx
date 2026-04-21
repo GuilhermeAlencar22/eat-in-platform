@@ -538,18 +538,18 @@ export default function ClientDashboardPage() {
             className="absolute inset-0 bg-black/40 backdrop-blur-sm"
             onClick={() => setProfileOpen(false)}
           />
-          <div className="relative w-full max-w-md bg-white rounded-t-3xl sm:rounded-3xl z-10 animate-slide-up overflow-hidden">
+          <div className="relative w-full max-w-md bg-white rounded-t-3xl sm:rounded-3xl z-10 animate-slide-up overflow-hidden max-h-[92dvh] flex flex-col">
 
             {/* ── Seção principal ── */}
             {profileSection === 'main' && (
-              <div className="p-6">
+              <div className="p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] overflow-y-auto">
                 <div className="flex items-center justify-between mb-5">
                   <h2 className="text-lg font-bold text-gray-900">Meu Perfil</h2>
                   <button
                     onClick={() => setProfileOpen(false)}
-                    className="w-8 h-8 bg-gray-100 rounded-full flex items-center justify-center hover:bg-gray-200 transition-colors"
+                    className="w-10 h-10 bg-gray-100 rounded-full flex items-center justify-center hover:bg-gray-200 transition-colors"
                   >
-                    <X size={15} />
+                    <X size={16} />
                   </button>
                 </div>
 
@@ -608,13 +608,13 @@ export default function ClientDashboardPage() {
 
             {/* ── Seção endereço ── */}
             {profileSection === 'address' && (
-              <div className="p-6">
+              <div className="p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] overflow-y-auto">
                 <div className="flex items-center gap-3 mb-5">
                   <button
                     onClick={() => setProfileSection('main')}
-                    className="w-8 h-8 bg-gray-100 rounded-full flex items-center justify-center hover:bg-gray-200 transition-colors"
+                    className="w-10 h-10 bg-gray-100 rounded-full flex items-center justify-center hover:bg-gray-200 transition-colors flex-shrink-0"
                   >
-                    <ChevronRight size={15} className="rotate-180 text-gray-500" />
+                    <ChevronRight size={16} className="rotate-180 text-gray-500" />
                   </button>
                   <h2 className="text-lg font-bold text-gray-900">Endereço de entrega</h2>
                 </div>
@@ -636,7 +636,7 @@ export default function ClientDashboardPage() {
                         value={addrForm[key]}
                         onChange={(e) => setAddrForm(f => ({ ...f, [key]: e.target.value }))}
                         placeholder={placeholder}
-                        className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-sm text-gray-900 placeholder-gray-300 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                        className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-base text-gray-900 placeholder-gray-300 focus:outline-none focus:ring-2 focus:ring-brand-500"
                       />
                     </div>
                   ))}
@@ -654,13 +654,13 @@ export default function ClientDashboardPage() {
 
             {/* ── Seção alterar senha ── */}
             {profileSection === 'password' && (
-              <div className="p-6">
+              <div className="p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] overflow-y-auto">
                 <div className="flex items-center gap-3 mb-5">
                   <button
                     onClick={() => setProfileSection('main')}
-                    className="w-8 h-8 bg-gray-100 rounded-full flex items-center justify-center hover:bg-gray-200 transition-colors"
+                    className="w-10 h-10 bg-gray-100 rounded-full flex items-center justify-center hover:bg-gray-200 transition-colors flex-shrink-0"
                   >
-                    <ChevronRight size={15} className="rotate-180 text-gray-500" />
+                    <ChevronRight size={16} className="rotate-180 text-gray-500" />
                   </button>
                   <h2 className="text-lg font-bold text-gray-900">Alterar senha</h2>
                 </div>
@@ -676,7 +676,7 @@ export default function ClientDashboardPage() {
                         value={pwForm[field]}
                         onChange={(e) => setPwForm(f => ({ ...f, [field]: e.target.value }))}
                         placeholder="••••••"
-                        className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-sm text-gray-900 placeholder-gray-300 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                        className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-base text-gray-900 placeholder-gray-300 focus:outline-none focus:ring-2 focus:ring-brand-500"
                       />
                     </div>
                   ))}

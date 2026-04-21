@@ -103,7 +103,7 @@ export default function ClientRestaurantMenuPage({ params }: { params: Promise<{
   const promotions = restaurant.events.filter((e) => e.type === 'PROMOTION')
 
   return (
-    <div className="min-h-screen bg-gray-50 pb-28">
+    <div className="min-h-screen bg-gray-50 pb-32">
       {/* Header */}
       <div className="sticky top-0 z-20 bg-white border-b border-gray-100 shadow-sm">
         <div className="flex items-center gap-3 px-4 py-3">
@@ -188,7 +188,7 @@ export default function ClientRestaurantMenuPage({ params }: { params: Promise<{
 
       {/* Cart FAB */}
       {cartCount > 0 && (
-        <motion.div initial={{ y: 80, opacity: 0 }} animate={{ y: 0, opacity: 1 }} className="fixed bottom-6 left-4 right-4 max-w-md mx-auto z-30">
+        <motion.div initial={{ y: 80, opacity: 0 }} animate={{ y: 0, opacity: 1 }} className="fixed bottom-[max(1.5rem,env(safe-area-inset-bottom))] left-4 right-4 max-w-md mx-auto z-30">
           <button
             onClick={() => setCartOpen(true)}
             className="w-full bg-brand-500 text-white rounded-2xl px-5 py-4 flex items-center justify-between shadow-xl shadow-brand-500/30 hover:bg-brand-600 active:scale-[0.98] transition-all"

@@ -68,7 +68,7 @@ export function ItemDetailModal({ item: itemProp, onClose }: ItemDetailModalProp
             <X size={16} />
           </button>
 
-          <div className="p-5 flex-1 overflow-y-auto">
+          <div className="p-5 pb-2 flex-1 overflow-y-auto overscroll-contain">
             <div className="flex items-start justify-between gap-3">
               <h2 className="text-xl font-bold text-gray-900 leading-tight">{item.name}</h2>
               <div className="flex flex-col items-end flex-shrink-0">
@@ -116,7 +116,7 @@ export function ItemDetailModal({ item: itemProp, onClose }: ItemDetailModalProp
             </div>
           </div>
 
-          <div className="p-5 pt-0 flex items-center gap-3 flex-shrink-0">
+          <div className="p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 border-t border-gray-100 flex items-center gap-3 flex-shrink-0">
             <div className="flex items-center gap-3 bg-gray-100 rounded-xl p-1">
               <button
                 onClick={() => setQuantity((q) => Math.max(1, q - 1))}

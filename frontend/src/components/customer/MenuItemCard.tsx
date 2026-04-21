@@ -62,7 +62,7 @@ export function MenuItemCard({ item, onSelect, discountedPrice, promoPrice, prom
               e.stopPropagation()
               addItem(item, '', effectivePrice ?? undefined)
             }}
-            className="relative w-9 h-9 rounded-xl bg-brand-500 text-white flex items-center justify-center hover:bg-brand-600 active:scale-90 transition-all shadow-sm"
+            className="relative w-11 h-11 rounded-xl bg-brand-500 text-white flex items-center justify-center hover:bg-brand-600 active:scale-90 transition-all shadow-sm"
           >
             <Plus size={17} strokeWidth={2.5} />
             {qtyInCart > 0 && (

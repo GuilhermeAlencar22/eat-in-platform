@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import Image from 'next/image'
 import { ArrowLeft, Megaphone, Tag, CalendarDays } from 'lucide-react'
-import { useRouter } from 'next/navigation'
+import { useRouter, useParams } from 'next/navigation'
 import { apiClient } from '@/lib/apiClient'
 import { PageLoader } from '@/components/ui/Spinner'
 import { cn } from '@/lib/utils'
@@ -28,16 +28,17 @@ interface RestaurantInfo {
   events: ActiveEvent[]
 }
 
-export default function ClientRestaurantEventsPage({ params }: { params: { slug: string } }) {
+export default function ClientRestaurantEventsPage() {
   const router = useRouter()
+  const { slug } = useParams() as { slug: string }
   const [restaurant, setRestaurant] = useState<RestaurantInfo | null>(null)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    apiClient.get(`/menu/${params.slug}`).then(({ data }) => {
+    apiClient.get(`/menu/${slug}`).then(({ data }) => {
       setRestaurant(data)
     }).finally(() => setLoading(false))
-  }, [params.slug])
+  }, [slug])
 
   if (loading) return <PageLoader />
   if (!restaurant) return (
@@ -55,7 +56,7 @@ export default function ClientRestaurantEventsPage({ params }: { params: { slug:
       <div className="bg-white border-b border-gray-100 sticky top-0 z-10">
         <div className="max-w-xl mx-auto px-4 py-3 flex items-center gap-3">
           <button
-            onClick={() => router.push(`/client/restaurant/${params.slug}`)}
+            onClick={() => router.push(`/client/restaurant/${slug}`)}
             className="w-9 h-9 flex items-center justify-center rounded-xl hover:bg-gray-100 transition-colors text-gray-600"
           >
             <ArrowLeft size={18} />

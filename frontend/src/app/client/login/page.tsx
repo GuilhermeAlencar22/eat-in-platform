@@ -40,7 +40,7 @@ export default function ClientLoginPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col items-center justify-center px-4 py-12">
+    <div className="min-h-screen bg-gray-50 flex flex-col items-center justify-start px-4 pt-[max(3rem,env(safe-area-inset-top))] pb-8 overflow-y-auto">
       <div className="w-full max-w-sm mb-2">
         <a href="/" className="inline-flex items-center gap-1 text-sm text-gray-400 hover:text-gray-700 transition-colors">
           ← Voltar
@@ -142,4 +142,4 @@ export default function ClientLoginPage() {
   )
 }
 
-const inputCls = 'w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-brand-500'
+const inputCls = 'w-full border border-gray-200 rounded-xl px-3 py-3 text-base text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-brand-500'

@@ -7,7 +7,7 @@ import {
   UtensilsCrossed, CalendarDays, ChevronRight,
   PawPrint, Wind, Accessibility, Car, Star, Package,
 } from 'lucide-react'
-import { useRouter } from 'next/navigation'
+import { useRouter, useParams } from 'next/navigation'
 import { apiClient } from '@/lib/apiClient'
 import { PageLoader } from '@/components/ui/Spinner'
 import { cn } from '@/lib/utils'
@@ -47,34 +47,35 @@ interface ReviewSummary {
   total: number
 }
 
-export default function ClientRestaurantPage({ params }: { params: { slug: string } }) {
+export default function ClientRestaurantPage() {
   const router = useRouter()
+  const { slug } = useParams() as { slug: string }
   const [restaurant, setRestaurant] = useState<RestaurantInfo | null>(null)
   const [reviews, setReviews] = useState<ReviewSummary>({ avg: null, total: 0 })
   const [loading, setLoading] = useState(true)
   const [activeOrderId, setActiveOrderId] = useState<string | null>(null)
 
   useEffect(() => {
-    const saved = localStorage.getItem(`eatin:active-delivery:${params.slug}`)
+    const saved = localStorage.getItem(`eatin:active-delivery:${slug}`)
     if (!saved) return
     apiClient.get(`/orders/${saved}`).then(({ data }) => {
       if (!['DELIVERED', 'CANCELLED'].includes(data.status)) {
         setActiveOrderId(saved)
       } else {
-        localStorage.removeItem(`eatin:active-delivery:${params.slug}`)
+        localStorage.removeItem(`eatin:active-delivery:${slug}`)
       }
     }).catch(() => {})
-  }, [params.slug])
+  }, [slug])
 
   useEffect(() => {
-    apiClient.get(`/menu/${params.slug}`).then(({ data }) => {
+    apiClient.get(`/menu/${slug}`).then(({ data }) => {
       setRestaurant(data)
       // Fetch review summary
       apiClient.get(`/reviews/${data.id}`).then(({ data: rv }) => {
         setReviews({ avg: rv.avg, total: rv.total })
       }).catch(() => {})
     }).finally(() => setLoading(false))
-  }, [params.slug])
+  }, [slug])
 
   if (loading) return <PageLoader />
   if (!restaurant) return (
@@ -144,7 +145,7 @@ export default function ClientRestaurantPage({ params }: { params: { slug: strin
       <div className="max-w-xl mx-auto px-4 pt-5 space-y-4 pb-10">
         {activeOrderId && (
           <button
-            onClick={() => router.push(`/client/restaurant/${params.slug}/pedido/${activeOrderId}`)}
+            onClick={() => router.push(`/client/restaurant/${slug}/pedido/${activeOrderId}`)}
             className="w-full flex items-center gap-3 bg-brand-50 border border-brand-200 rounded-2xl px-4 py-3 text-left hover:bg-brand-100 transition-all"
           >
             <span className="w-2 h-2 bg-brand-500 rounded-full animate-pulse flex-shrink-0" />
@@ -281,7 +282,7 @@ export default function ClientRestaurantPage({ params }: { params: { slug: strin
         {/* Action buttons */}
         <div className="space-y-3 pt-2">
           <button
-            onClick={() => router.push(`/client/restaurant/${params.slug}/menu`)}
+            onClick={() => router.push(`/client/restaurant/${slug}/menu`)}
             className="w-full bg-brand-500 text-white rounded-2xl px-5 py-4 flex items-center justify-between shadow-lg shadow-brand-500/20 hover:bg-brand-600 active:scale-[0.98] transition-all"
           >
             <div className="flex items-center gap-3">
@@ -292,7 +293,7 @@ export default function ClientRestaurantPage({ params }: { params: { slug: strin
           </button>
 
           <button
-            onClick={() => router.push(`/client/restaurant/${params.slug}/events`)}
+            onClick={() => router.push(`/client/restaurant/${slug}/events`)}
             className="w-full bg-white text-gray-800 border border-gray-200 rounded-2xl px-5 py-4 flex items-center justify-between shadow-sm hover:border-gray-300 hover:shadow-md active:scale-[0.98] transition-all"
           >
             <div className="flex items-center gap-3">

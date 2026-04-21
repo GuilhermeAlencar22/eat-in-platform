@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, useCallback } from 'react'
+import { useParams } from 'next/navigation'
 import Link from 'next/link'
 import { CheckCircle, Clock, ChefHat, Package, ArrowLeft, CreditCard, BellRing, Loader2, Receipt, ChevronRight } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -16,10 +17,6 @@ import { PageLoader } from '@/components/ui/Spinner'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
 
-interface OrderPageProps {
-  params: { slug: string; orderId: string }
-}
-
 const STATUS_STEPS: OrderStatus[] = ['PENDING', 'PREPARING', 'READY', 'DELIVERED']
 
 const STEP_INFO = {
@@ -29,7 +26,8 @@ const STEP_INFO = {
   DELIVERED: { icon: CheckCircle, label: 'Entregue', desc: 'Bom apetite!' },
 }
 
-export default function OrderPage({ params }: OrderPageProps) {
+export default function OrderPage() {
+  const { slug, orderId } = useParams() as { slug: string; orderId: string }
   const [order, setOrder] = useState<Order | null>(null)
   const [loading, setLoading] = useState(true)
   const [paymentOpen, setPaymentOpen] = useState(false)
@@ -53,12 +51,12 @@ export default function OrderPage({ params }: OrderPageProps) {
 
   const fetchOrder = useCallback(async () => {
     try {
-      const { data } = await api.get(`/orders/${params.orderId}`)
+      const { data } = await api.get(`/orders/${orderId}`)
       setOrder(data)
     } catch {
       // silently fail - order might not exist
     }
-  }, [params.orderId])
+  }, [orderId])
 
   useEffect(() => {
     fetchOrder().finally(() => setLoading(false))
@@ -73,7 +71,7 @@ export default function OrderPage({ params }: OrderPageProps) {
     }
 
     socket.on(SOCKET_EVENTS.TABLE_ORDER_UPDATE, (updatedOrder) => {
-      if (updatedOrder.id === params.orderId) {
+      if (updatedOrder.id === orderId) {
         setOrder(updatedOrder)
         setJustUpdated(true)
         setTimeout(() => setJustUpdated(false), 3000)
@@ -81,13 +79,13 @@ export default function OrderPage({ params }: OrderPageProps) {
     })
 
     socket.on(SOCKET_EVENTS.TABLE_ORDER_READY, (readyOrder) => {
-      if (readyOrder.id === params.orderId) {
+      if (readyOrder.id === orderId) {
         setOrder(readyOrder)
       }
     })
 
     socket.on(SOCKET_EVENTS.WAITER_CALL_STATUS, ({ orderId, status }) => {
-      if (orderId === params.orderId) {
+      if (orderId === orderId) {
         setWaiterCallStatus(status)
         if (status === 'DONE') setTimeout(() => setWaiterCallStatus('idle'), 4000)
       }
@@ -98,7 +96,7 @@ export default function OrderPage({ params }: OrderPageProps) {
       socket.off(SOCKET_EVENTS.TABLE_ORDER_READY)
       socket.off(SOCKET_EVENTS.WAITER_CALL_STATUS)
     }
-  }, [fetchOrder, params.orderId, order?.tableId, order?.restaurantId])
+  }, [fetchOrder, orderId, order?.tableId, order?.restaurantId])
 
   // Re-join socket after order loads
   useEffect(() => {
@@ -116,7 +114,7 @@ export default function OrderPage({ params }: OrderPageProps) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center px-6 text-center">
         <p className="text-gray-500">Pedido não encontrado</p>
-        <Link href={`/menu/${params.slug}`} className="mt-4 text-brand-500 font-semibold">
+        <Link href={`/menu/${slug}`} className="mt-4 text-brand-500 font-semibold">
           Voltar ao menu
         </Link>
       </div>
@@ -142,7 +140,7 @@ export default function OrderPage({ params }: OrderPageProps) {
         order.status === 'READY' ? 'bg-emerald-500' : 'bg-brand-500'
       )}>
         <div className="flex items-center gap-3 pt-4 pb-4">
-          <Link href={order.tableId ? `/menu/${params.slug}?table=${order.tableId}` : `/menu/${params.slug}`} className="w-8 h-8 bg-white/20 rounded-full flex items-center justify-center">
+          <Link href={order.tableId ? `/menu/${slug}?table=${order.tableId}` : `/menu/${slug}`} className="w-8 h-8 bg-white/20 rounded-full flex items-center justify-center">
             <ArrowLeft size={16} className="text-white" />
           </Link>
           <div>
@@ -284,7 +282,7 @@ export default function OrderPage({ params }: OrderPageProps) {
         {order.tableId && !isCancelled && (
           <div className="space-y-3">
             <Link
-              href={order.tableId ? `/menu/${params.slug}?table=${order.tableId}` : `/menu/${params.slug}`}
+              href={order.tableId ? `/menu/${slug}?table=${order.tableId}` : `/menu/${slug}`}
               className="flex items-center justify-between bg-white rounded-3xl p-5 shadow-sm border border-gray-100 hover:border-brand-200 transition-colors active:scale-[0.99]"
             >
               <div className="flex items-center gap-3">
@@ -299,7 +297,7 @@ export default function OrderPage({ params }: OrderPageProps) {
               <ChevronRight size={16} className="text-gray-300" />
             </Link>
             <Link
-              href={`/menu/${params.slug}/conta?table=${order.tableId}`}
+              href={`/menu/${slug}/conta?table=${order.tableId}`}
               className="flex items-center justify-between bg-white rounded-3xl p-5 shadow-sm border border-gray-100 hover:border-brand-200 transition-colors active:scale-[0.99]"
             >
               <div className="flex items-center gap-3">

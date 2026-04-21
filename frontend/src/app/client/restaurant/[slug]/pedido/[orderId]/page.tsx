@@ -150,14 +150,14 @@ export default function ClientOrderPage({ params }: OrderPageProps) {
     <div className="min-h-screen bg-gray-50 pb-10">
       {/* Header */}
       <div className={cn(
-        'px-4 pt-10 pb-6 transition-colors duration-500',
+        'px-4 pt-[max(2.5rem,env(safe-area-inset-top))] pb-6 transition-colors duration-500',
         order.status === 'DELIVERED' ? 'bg-emerald-500' :
         order.status === 'READY' ? 'bg-blue-500' : 'bg-brand-500'
       )}>
         <div className="flex items-center gap-3 pb-2">
           <button
             onClick={() => router.push(`/client/restaurant/${slug}`)}
-            className="w-8 h-8 bg-white/20 rounded-full flex items-center justify-center"
+            className="w-10 h-10 bg-white/20 rounded-full flex items-center justify-center active:bg-white/30 transition-colors flex-shrink-0"
           >
             <ArrowLeft size={16} className="text-white" />
           </button>

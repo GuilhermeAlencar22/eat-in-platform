@@ -268,9 +268,9 @@ export function CartDrawer({ open, onClose, restaurantSlug, cashbackEnabled = fa
                     <div className="space-y-3">
                       {items.map((item, index) => (
                         <div key={`${item.menuItem.id}-${index}`} className="flex gap-3 py-1">
-                          <div className="flex-1">
-                            <p className="font-semibold text-gray-900 text-sm">{item.menuItem.name}</p>
-                            {item.notes && <p className="text-xs text-gray-400 mt-0.5">{item.notes}</p>}
+                          <div className="flex-1 min-w-0">
+                            <p className="font-semibold text-gray-900 text-sm leading-snug">{item.menuItem.name}</p>
+                            {item.notes && <p className="text-xs text-gray-400 mt-0.5 line-clamp-1">{item.notes}</p>}
                             <p className="text-brand-500 font-bold text-sm mt-1">
                               {formatCurrency((item.effectivePrice ?? item.menuItem.price) * item.quantity)}
                               {item.effectivePrice != null && item.effectivePrice < item.menuItem.price && (
@@ -280,20 +280,20 @@ export function CartDrawer({ open, onClose, restaurantSlug, cashbackEnabled = fa
                               )}
                             </p>
                           </div>
-                          <div className="flex items-center gap-2">
-                            <div className="flex items-center gap-1.5 bg-gray-100 rounded-xl p-0.5">
+                          <div className="flex items-center gap-2 flex-shrink-0">
+                            <div className="flex items-center gap-1 bg-gray-100 rounded-xl p-1">
                               <button
                                 onClick={() => updateQuantity(item.menuItem.id, item.quantity - 1)}
-                                className="w-6 h-6 rounded-lg bg-white flex items-center justify-center shadow-sm"
+                                className="w-8 h-8 rounded-lg bg-white flex items-center justify-center shadow-sm active:scale-90 transition-transform"
                               >
-                                {item.quantity === 1 ? <Trash2 size={10} className="text-red-400" /> : <Minus size={10} />}
+                                {item.quantity === 1 ? <Trash2 size={13} className="text-red-400" /> : <Minus size={13} />}
                               </button>
-                              <span className="w-4 text-center text-sm font-bold">{item.quantity}</span>
+                              <span className="w-6 text-center text-sm font-bold">{item.quantity}</span>
                               <button
                                 onClick={() => updateQuantity(item.menuItem.id, item.quantity + 1)}
-                                className="w-6 h-6 rounded-lg bg-white flex items-center justify-center shadow-sm"
+                                className="w-8 h-8 rounded-lg bg-white flex items-center justify-center shadow-sm active:scale-90 transition-transform"
                               >
-                                <Plus size={10} />
+                                <Plus size={13} />
                               </button>
                             </div>
                           </div>
@@ -303,7 +303,7 @@ export function CartDrawer({ open, onClose, restaurantSlug, cashbackEnabled = fa
                   </div>
 
                   {/* Footer */}
-                  <div className="p-5 border-t border-gray-100 space-y-3 flex-shrink-0">
+                  <div className="p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] border-t border-gray-100 space-y-3 flex-shrink-0">
                     {promoSavings > 0 && (
                       <>
                         <div className="flex items-center justify-between text-sm">

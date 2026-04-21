@@ -1,11 +1,13 @@
 'use client'
 
 import { useState, useEffect, useRef } from 'react'
+import { useParams, useSearchParams } from 'next/navigation'
 import Image from 'next/image'
 import { ShoppingBag, MapPin, Clock, Megaphone, Tag, User, Coins, Receipt, ChevronRight, BellRing, X, CheckCircle2, LogOut, Mail } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import Link from 'next/link'
 import { api, imgUrl } from '@/lib/api'
+
 import { useCartStore } from '@/store/cart'
 import { useCustomerAuth } from '@/store/customerAuth'
 import { MenuItemCard } from '@/components/customer/MenuItemCard'
@@ -17,11 +19,6 @@ import type { Restaurant, MenuItem, Category } from '@eatin/shared'
 import { formatCurrency } from '@/lib/utils'
 import { cn } from '@/lib/utils'
 import toast from 'react-hot-toast'
-
-interface MenuPageProps {
-  params: { slug: string }
-  searchParams: { table?: string }
-}
 
 interface ActiveEvent {
   id: string
@@ -55,7 +52,11 @@ interface RestaurantWithMenu extends Restaurant {
   events: ActiveEvent[]
 }
 
-export default function MenuPage({ params, searchParams }: MenuPageProps) {
+export default function MenuPage() {
+  const rawParams = useParams()
+  const rawSearch = useSearchParams()
+  const slug = rawParams.slug as string
+  const tableParam = rawSearch.get('table') ?? undefined
   const [restaurant, setRestaurant] = useState<RestaurantWithMenu | null>(null)
   const [loading, setLoading] = useState(true)
   const [activeCategory, setActiveCategory] = useState<string>('')
@@ -73,12 +74,12 @@ export default function MenuPage({ params, searchParams }: MenuPageProps) {
   const { customer, isAuthenticated } = useCustomerAuth()
 
   useEffect(() => {
-    api.get(`/menu/${params.slug}`).then(({ data }) => {
+    api.get(`/menu/${slug}`).then(({ data }) => {
       setRestaurant(data)
       if (data.categories?.[0]) setActiveCategory(data.categories[0].id)
 
-      if (searchParams.table && data.id) {
-        api.get(`/menu/${params.slug}/table/${searchParams.table}`)
+      if (tableParam && data.id) {
+        api.get(`/menu/${slug}/table/${tableParam}`)
           .then(({ data: tableData }) => {
             setContext(tableData.restaurant.id, tableData.id)
             setResolvedTableId(tableData.id)
@@ -86,7 +87,7 @@ export default function MenuPage({ params, searchParams }: MenuPageProps) {
           .catch(() => {})
       }
     }).finally(() => setLoading(false))
-  }, [params.slug, searchParams.table, setContext])
+  }, [slug, tableParam, setContext])
 
   function scrollToCategory(id: string) {
     setActiveCategory(id)
@@ -357,7 +358,7 @@ export default function MenuPage({ params, searchParams }: MenuPageProps) {
           className="fixed bottom-6 left-4 right-4 max-w-md mx-auto z-30"
         >
           <Link
-            href={`/menu/${params.slug}/conta?table=${resolvedTableId}`}
+            href={`/menu/${slug}/conta?table=${resolvedTableId}`}
             className="w-full bg-white border border-gray-200 text-gray-800 rounded-2xl px-5 py-3.5 flex items-center justify-between shadow-lg"
           >
             <div className="flex items-center gap-2.5">
@@ -465,7 +466,7 @@ export default function MenuPage({ params, searchParams }: MenuPageProps) {
       <CartDrawer
         open={cartOpen}
         onClose={() => setCartOpen(false)}
-        restaurantSlug={params.slug}
+        restaurantSlug={slug}
         cashbackEnabled={restaurant.cashbackEnabled}
         cashbackRate={restaurant.cashbackRate}
       />
