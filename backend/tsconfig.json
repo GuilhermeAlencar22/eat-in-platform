@@ -8,11 +8,16 @@
     "outDir": "dist",
 
     "strict": false,
+    "noImplicitAny": false,
+    "strictNullChecks": false,
     "esModuleInterop": true,
     "skipLibCheck": true,
 
     "moduleResolution": "node",
-    "resolveJsonModule": true
+    "resolveJsonModule": true,
+    "paths": {
+      "@eatin/shared": ["./src/shared/index.ts"]
+    }
   },
   "include": ["src"],
   "exclude": ["node_modules", "dist"]

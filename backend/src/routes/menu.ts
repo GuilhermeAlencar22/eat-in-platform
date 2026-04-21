@@ -80,7 +80,7 @@ router.post('/manage/items', requireAuth, async (req, res, next) => {
       where: { id: data.categoryId, restaurantId: req.staff!.restaurantId },
     })
     if (!cat) return res.status(404).json({ error: 'Categoria não encontrada' })
-    const item = await prisma.menuItem.create({ data })
+    const item = await prisma.menuItem.create({ data: data as any })
     return res.status(201).json(item)
   } catch (err) { next(err) }
 })

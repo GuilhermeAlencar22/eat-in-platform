@@ -20,11 +20,10 @@ const nextConfig: NextConfig = {
       },
     ],
   },
-  transpilePackages: ['@eatin/shared'],
   webpack(config) {
     config.resolve.alias['@eatin/shared'] = path.resolve(
       __dirname,
-      '../packages/shared/src/index.ts'
+      'src/shared/index.ts'
     )
     return config
   },

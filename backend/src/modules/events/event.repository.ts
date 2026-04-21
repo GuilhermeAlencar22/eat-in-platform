@@ -19,7 +19,7 @@ export const EventRepository = {
         ...rest,
         restaurantId,
         ...(itemIds?.length ? { items: { createMany: { data: itemIds.map((menuItemId) => ({ menuItemId })) } } } : {}),
-      },
+      } as any,
       include: WITH_ITEMS,
     })
   },
