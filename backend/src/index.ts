@@ -23,17 +23,21 @@ import restaurantProfileRouter from './routes/restaurantProfile'
 const app = express()
 const httpServer = createServer(app)
 
-const allowedOrigins = env.CORS_ORIGIN.split(',').map((o) => o.trim())
+const allowedOrigins = env.CORS_ORIGIN.split(',').map((o) => o.trim().replace(/\/$/, ''))
+
+console.log(`[CORS] Allowed origins: ${allowedOrigins.join(', ')}`)
 
 const corsOptions = {
   origin: (origin: string | undefined, cb: (err: Error | null, allow?: boolean) => void) => {
-    if (!origin || allowedOrigins.some((o) => origin.startsWith(o))) {
-      cb(null, true)
-    } else {
-      cb(new Error(`CORS blocked: ${origin}`))
-    }
+    // Allow server-to-server requests (no Origin header)
+    if (!origin) return cb(null, true)
+    if (allowedOrigins.includes(origin)) return cb(null, true)
+    console.warn(`[CORS] Blocked origin: ${origin}`)
+    cb(new Error(`CORS blocked: ${origin}`))
   },
   credentials: true,
+  allowedHeaders: ['Content-Type', 'Authorization'],
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
 }
 
 const io = new SocketServer(httpServer, {
@@ -46,6 +50,8 @@ app.set('io', io)
 // Middleware
 app.use(helmet({ contentSecurityPolicy: false }))
 app.use(cors(corsOptions))
+// Ensure preflight OPTIONS is handled before any auth/error middleware
+app.options('*', cors(corsOptions))
 app.use(morgan(env.NODE_ENV === 'development' ? 'dev' : 'combined'))
 app.use(express.json())
 
