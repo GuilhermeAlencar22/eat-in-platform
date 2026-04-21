@@ -1,5 +1,7 @@
 [build]
-builder = "nixpacks"
+builder = "dockerfile"
+dockerfilePath = "frontend/Dockerfile"
+buildContext = "."
 
 [deploy]
 startCommand = "cd /app/frontend && npm run start"
