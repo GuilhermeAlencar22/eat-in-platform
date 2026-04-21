@@ -1,5 +1,5 @@
 import { Server, Socket } from 'socket.io'
-import { SOCKET_EVENTS } from '@eatin/shared'
+import { SOCKET_EVENTS } from '../shared'
 import { prisma } from '../lib/prisma'
 
 export function registerSocketHandlers(io: Server) {

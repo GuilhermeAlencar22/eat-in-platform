@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { Server as SocketServer } from 'socket.io'
 import { prisma } from '../lib/prisma'
 import { requireAuth } from '../middleware/auth'
-import { SOCKET_EVENTS } from '@eatin/shared'
+import { SOCKET_EVENTS } from '../shared'
 
 const router = Router()
 
