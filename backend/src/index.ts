@@ -23,11 +23,21 @@ import restaurantProfileRouter from './routes/restaurantProfile'
 const app = express()
 const httpServer = createServer(app)
 
-const io = new SocketServer(httpServer, {
-  cors: {
-    origin: env.CORS_ORIGIN,
-    methods: ['GET', 'POST'],
+const allowedOrigins = env.CORS_ORIGIN.split(',').map((o) => o.trim())
+
+const corsOptions = {
+  origin: (origin: string | undefined, cb: (err: Error | null, allow?: boolean) => void) => {
+    if (!origin || allowedOrigins.some((o) => origin.startsWith(o))) {
+      cb(null, true)
+    } else {
+      cb(new Error(`CORS blocked: ${origin}`))
+    }
   },
+  credentials: true,
+}
+
+const io = new SocketServer(httpServer, {
+  cors: { origin: allowedOrigins, methods: ['GET', 'POST'] },
 })
 
 // Make io available in route handlers
@@ -35,7 +45,7 @@ app.set('io', io)
 
 // Middleware
 app.use(helmet({ contentSecurityPolicy: false }))
-app.use(cors({ origin: env.CORS_ORIGIN, credentials: true }))
+app.use(cors(corsOptions))
 app.use(morgan(env.NODE_ENV === 'development' ? 'dev' : 'combined'))
 app.use(express.json())
 
