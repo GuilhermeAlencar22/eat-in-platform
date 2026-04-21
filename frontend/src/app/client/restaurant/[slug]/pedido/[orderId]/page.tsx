@@ -75,9 +75,9 @@ export default function ClientOrderPage({ params }: OrderPageProps) {
   useEffect(() => {
     const socket = connectSocket()
 
-    socket.on(SOCKET_EVENTS.ORDER_STATUS_UPDATED, ({ orderId: updatedId, status, order: updatedOrder }) => {
+    socket.on(SOCKET_EVENTS.ORDER_STATUS_UPDATED, ({ orderId: updatedId, status }) => {
       if (updatedId !== orderId) return
-      setOrder((prev: any) => prev ? { ...prev, status, ...(updatedOrder ?? {}) } : prev)
+      setOrder((prev: any) => prev ? { ...prev, status } : prev)
       if (['DELIVERED', 'CANCELLED'].includes(status)) {
         localStorage.removeItem(`eatin:active-delivery:${slug}`)
       }

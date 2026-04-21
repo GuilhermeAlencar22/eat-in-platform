@@ -34,10 +34,10 @@ export default function OrderPage() {
   const [reviewOpen, setReviewOpen] = useState(false)
   const [justUpdated, setJustUpdated] = useState(false)
   const [callingWaiter, setCallingWaiter] = useState(false)
-  const [waiterCallStatus, setWaiterCallStatus] = useState<'idle' | 'PENDING' | 'ATTENDING' | 'DONE'>('idle')
+  const [waiterCallStatus, setWaiterCallStatus] = useState<'idle' | 'PENDING' | 'IN_PROGRESS' | 'RESOLVED' | 'CANCELLED'>('idle')
 
   async function callWaiter() {
-    if (!order || waiterCallStatus === 'PENDING' || waiterCallStatus === 'ATTENDING') return
+    if (!order || waiterCallStatus === 'PENDING' || waiterCallStatus === 'IN_PROGRESS') return
     setCallingWaiter(true)
     try {
       await api.post(`/orders/${order.id}/call-waiter`)
@@ -84,10 +84,10 @@ export default function OrderPage() {
       }
     })
 
-    socket.on(SOCKET_EVENTS.WAITER_CALL_STATUS, ({ orderId, status }) => {
-      if (orderId === orderId) {
+    socket.on(SOCKET_EVENTS.WAITER_CALL_STATUS, ({ tableId, status }) => {
+      if (order && tableId === order.tableId) {
         setWaiterCallStatus(status)
-        if (status === 'DONE') setTimeout(() => setWaiterCallStatus('idle'), 4000)
+        if (status === 'RESOLVED') setTimeout(() => setWaiterCallStatus('idle'), 4000)
       }
     })
 
@@ -100,7 +100,7 @@ export default function OrderPage() {
 
   // Re-join socket after order loads
   useEffect(() => {
-    if (!order) return
+    if (!order || !order.tableId) return
     const socket = connectSocket()
     socket.emit(SOCKET_EVENTS.JOIN_TABLE, {
       restaurantId: order.restaurantId,
@@ -319,12 +319,12 @@ export default function OrderPage() {
           <div className="bg-white rounded-3xl p-5 shadow-sm border border-gray-100">
             <button
               onClick={callWaiter}
-              disabled={callingWaiter || waiterCallStatus === 'PENDING' || waiterCallStatus === 'ATTENDING'}
+              disabled={callingWaiter || waiterCallStatus === 'PENDING' || waiterCallStatus === 'IN_PROGRESS'}
               className={cn(
                 'w-full flex items-center justify-center gap-2 py-3 rounded-2xl text-sm font-semibold transition-all',
-                waiterCallStatus === 'ATTENDING'
+                waiterCallStatus === 'IN_PROGRESS'
                   ? 'bg-blue-50 text-blue-700 border border-blue-200'
-                  : waiterCallStatus === 'DONE'
+                  : waiterCallStatus === 'RESOLVED'
                   ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                   : waiterCallStatus === 'PENDING'
                   ? 'bg-amber-50 text-amber-600 border border-amber-200 opacity-70'
@@ -335,14 +335,14 @@ export default function OrderPage() {
                 <Loader2 size={16} className="animate-spin text-amber-600" />
               ) : (
                 <BellRing size={16} className={
-                  waiterCallStatus === 'ATTENDING' ? 'text-blue-600' :
-                  waiterCallStatus === 'DONE' ? 'text-emerald-600' : 'text-amber-600'
+                  waiterCallStatus === 'IN_PROGRESS' ? 'text-blue-600' :
+                  waiterCallStatus === 'RESOLVED' ? 'text-emerald-600' : 'text-amber-600'
                 } />
               )}
               {callingWaiter ? 'Chamando...' :
                waiterCallStatus === 'PENDING' ? 'Aguardando garçom...' :
-               waiterCallStatus === 'ATTENDING' ? 'Garçom a caminho!' :
-               waiterCallStatus === 'DONE' ? 'Atendido!' :
+               waiterCallStatus === 'IN_PROGRESS' ? 'Garçom a caminho!' :
+               waiterCallStatus === 'RESOLVED' ? 'Atendido!' :
                'Chamar garçom'}
             </button>
           </div>

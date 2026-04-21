@@ -55,7 +55,7 @@ export function ReviewModal({ open, orderId, onClose }: ReviewModalProps) {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             className="absolute inset-0 bg-black/40 backdrop-blur-sm"
-            onClick={onClose}
+            onClick={() => onClose()}
           />
           <motion.div
             initial={{ opacity: 0, y: 40 }}
@@ -66,7 +66,7 @@ export function ReviewModal({ open, orderId, onClose }: ReviewModalProps) {
           >
             <div className="flex items-center justify-between mb-5">
               <h2 className="text-lg font-bold text-gray-900">Como foi sua experiência?</h2>
-              <button onClick={onClose} className="w-8 h-8 bg-gray-100 rounded-full flex items-center justify-center">
+              <button onClick={() => onClose()} className="w-8 h-8 bg-gray-100 rounded-full flex items-center justify-center">
                 <X size={15} />
               </button>
             </div>

@@ -1,6 +1,6 @@
 import axios from 'axios'
 
-export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001'
+export const API_URL = process.env.NEXT_PUBLIC_API_URL
 
 /** Resolve uma URL de imagem — Cloudinary (https://...) passa direto; caminhos relativos ganham o prefixo da API. */
 export function imgUrl(src?: string | null): string | null {

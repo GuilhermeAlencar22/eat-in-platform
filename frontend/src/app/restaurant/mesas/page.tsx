@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils'
 import { formatCurrency } from '@/lib/utils'
 import toast from 'react-hot-toast'
 
-const FRONTEND_URL = process.env.NEXT_PUBLIC_FRONTEND_URL ?? 'http://localhost:3000'
+const FRONTEND_URL = process.env.NEXT_PUBLIC_FRONTEND_URL
 
 interface Table {
   id: string

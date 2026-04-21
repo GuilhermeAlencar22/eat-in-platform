@@ -16,10 +16,12 @@ import toast from 'react-hot-toast'
 
 interface WaiterCall {
   callId: string
-  orderId: string
-  orderNumber: number
+  tableId: string
   tableNumber: number | null
-  status: 'PENDING' | 'ATTENDING' | 'DONE'
+  tableLabel?: string | null
+  type: string
+  status: 'PENDING' | 'IN_PROGRESS' | 'RESOLVED' | 'CANCELLED'
+  createdAt: string
 }
 
 const STATUS_FILTERS: { value: OrderStatus | 'ALL'; label: string }[] = [
@@ -68,16 +70,16 @@ export default function OrdersPage() {
       })
     })
 
-    socket.on(SOCKET_EVENTS.ORDER_STATUS_UPDATED, ({ orderId, status, order }) => {
+    socket.on(SOCKET_EVENTS.ORDER_STATUS_UPDATED, ({ orderId, status }) => {
       setOrders((prev) =>
         prev
-          .map((o) => (o.id === orderId ? { ...o, ...order, status } : o))
+          .map((o) => (o.id === orderId ? { ...o, status: status as Order['status'] } : o))
           .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
       )
     })
 
-    socket.on(SOCKET_EVENTS.CALL_WAITER, (call: WaiterCall) => {
-      toast(`🔔 Mesa ${call.tableNumber} chamando garçom! (Pedido #${call.orderNumber})`, { duration: 6000 })
+    socket.on(SOCKET_EVENTS.CALL_WAITER, (call) => {
+      toast(`🔔 Mesa ${call.tableNumber} chamando garçom!`, { duration: 6000 })
       setWaiterCalls((prev) => {
         const exists = prev.find((c) => c.callId === call.callId)
         if (exists) return prev.map((c) => c.callId === call.callId ? call : c)
@@ -92,11 +94,11 @@ export default function OrdersPage() {
     }
   }, [fetchOrders, user?.restaurant.id])
 
-  async function updateWaiterCall(orderId: string, callId: string, status: WaiterCall['status']) {
+  async function updateWaiterCall(callId: string, status: WaiterCall['status']) {
     try {
-      await api.patch(`/orders/${orderId}/call-waiter/${callId}`, { status })
+      await api.patch(`/kitchen/waiter-calls/${callId}`, { status })
       setWaiterCalls((prev) =>
-        status === 'DONE'
+        status === 'RESOLVED'
           ? prev.filter((c) => c.callId !== callId)
           : prev.map((c) => c.callId === callId ? { ...c, status } : c)
       )
@@ -209,22 +211,22 @@ export default function OrdersPage() {
               {waiterCalls.map((call) => (
                 <div key={call.callId} className="flex items-center justify-between bg-white border border-amber-100 rounded-xl px-3 py-2">
                   <span className="text-sm font-semibold text-gray-800">
-                    Mesa {call.tableNumber} <span className="text-gray-400 font-normal text-xs">• #{call.orderNumber}</span>
+                    Mesa {call.tableNumber}
                   </span>
                   <div className="flex gap-1.5">
                     {call.status === 'PENDING' && (
                       <button
-                        onClick={() => updateWaiterCall(call.orderId, call.callId, 'ATTENDING')}
+                        onClick={() => updateWaiterCall(call.callId, 'IN_PROGRESS')}
                         className="text-xs px-2.5 py-1 bg-blue-500 text-white rounded-lg font-semibold"
                       >
                         Atender
                       </button>
                     )}
                     <button
-                      onClick={() => updateWaiterCall(call.orderId, call.callId, 'DONE')}
+                      onClick={() => updateWaiterCall(call.callId, 'RESOLVED')}
                       className="text-xs px-2.5 py-1 bg-gray-100 text-gray-600 rounded-lg font-semibold hover:bg-gray-200"
                     >
-                      {call.status === 'ATTENDING' ? 'Finalizar' : 'Dispensar'}
+                      {call.status === 'IN_PROGRESS' ? 'Finalizar' : 'Dispensar'}
                     </button>
                   </div>
                 </div>

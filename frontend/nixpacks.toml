@@ -1,0 +1,15 @@
+[phases.setup]
+nixPkgs = ["nodejs_20"]
+
+[phases.install]
+cmds = [
+  "cd /app && npm install"
+]
+
+[phases.build]
+cmds = [
+  "cd /app/frontend && npm run build"
+]
+
+[start]
+cmd = "cd /app/frontend && npm run start"

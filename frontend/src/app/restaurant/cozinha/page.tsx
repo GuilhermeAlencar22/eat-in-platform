@@ -108,16 +108,11 @@ export default function KitchenPage() {
       })
     })
 
-    socket.on(SOCKET_EVENTS.ORDER_STATUS_UPDATED, ({ orderId, status, order: updatedOrder }) => {
+    socket.on(SOCKET_EVENTS.ORDER_STATUS_UPDATED, ({ orderId, status }) => {
       if (status === 'CANCELLED') {
         setOrders((prev) => prev.filter((o) => o.id !== orderId))
       } else {
-        setOrders((prev) => {
-          const exists = prev.find((o) => o.id === orderId)
-          if (exists) return prev.map((o) => (o.id === orderId ? { ...o, status } : o))
-          if (updatedOrder) return [updatedOrder, ...prev]
-          return prev
-        })
+        setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, status: status as Order['status'] } : o)))
       }
     })
 

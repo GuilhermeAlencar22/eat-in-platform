@@ -1,7 +1,7 @@
 import { io, Socket } from 'socket.io-client'
 import type { ServerToClientEvents, ClientToServerEvents } from '@eatin/shared'
 
-const SOCKET_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001'
+const SOCKET_URL = process.env.NEXT_PUBLIC_API_URL!
 
 let socket: Socket<ServerToClientEvents, ClientToServerEvents> | null = null
 
