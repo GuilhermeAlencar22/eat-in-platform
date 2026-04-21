@@ -173,12 +173,22 @@ router.get('/restaurants', async (req, res, next) => {
         isOpen: true,
         cashbackEnabled: true,
         cuisineType: true,
+        events: {
+          where: {
+            active: true,
+            startDate: { lte: new Date() },
+            endDate: { gte: new Date() },
+          },
+          select: { id: true, title: true, type: true },
+        },
       },
       orderBy: { name: 'asc' },
     })
     const parsed = restaurants.map((r) => ({
       ...r,
       cuisineType: (() => { try { return r.cuisineType ? JSON.parse(r.cuisineType) : [] } catch { return r.cuisineType ? [r.cuisineType] : [] } })(),
+      hasActiveEvents: r.events.length > 0,
+      events: undefined,
     }))
     return res.json(parsed)
   } catch (err) { next(err) }

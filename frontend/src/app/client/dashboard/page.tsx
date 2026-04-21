@@ -6,7 +6,7 @@ import Image from 'next/image'
 import {
   Search, MapPin, Clock, LogOut, Utensils, Coins, User, X,
   ChevronRight, CheckCircle2, XCircle, Star, ShoppingBag,
-  ChevronDown, ChevronUp, Lock, Home, Phone,
+  ChevronDown, ChevronUp, Lock, Home, Phone, Zap,
 } from 'lucide-react'
 import { formatCurrency } from '@/lib/utils'
 import { apiClient } from '@/lib/apiClient'
@@ -31,6 +31,7 @@ interface Restaurant {
   isOpen: boolean
   cashbackEnabled: boolean
   cuisineType?: string[]
+  hasActiveEvents?: boolean
 }
 
 // Order retornado pelo /customer/me (inclui restaurant e review)
@@ -323,6 +324,12 @@ export default function ClientDashboardPage() {
                       <div className="absolute inset-0 bg-gradient-to-t from-black/50 to-transparent" />
 
                       <div className="absolute top-3 right-3 flex items-center gap-1.5">
+                        {r.hasActiveEvents && (
+                          <span className="flex items-center gap-1 text-xs font-bold bg-purple-500 text-white px-2.5 py-1 rounded-full shadow-sm">
+                            <Zap size={10} />
+                            Evento
+                          </span>
+                        )}
                         {/* Cashback badge: mostra que o restaurante oferece cashback (sem valor global) */}
                         {r.cashbackEnabled && (
                           <span className="flex items-center gap-1 text-xs font-bold bg-amber-400 text-white px-2.5 py-1 rounded-full shadow-sm">

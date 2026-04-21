@@ -44,9 +44,7 @@ router.get('/stats', requireAuth, async (req, res, next) => {
         where: {
           restaurantId,
           isActive: true,
-          orders: {
-            some: { status: { in: ['PENDING', 'PREPARING', 'READY'] } },
-          },
+          tableStatus: { in: ['OCCUPIED', 'BILL_REQUESTED'] },
         },
       }),
     ])
