@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
-import { Settings, Download, X, Wifi, WifiOff, Minus, Plus, Copy, Check, ExternalLink, Receipt, Loader2, CheckCircle2 } from 'lucide-react'
+import { Settings, Download, X, Wifi, WifiOff, Minus, Plus, Copy, Check, ExternalLink, Receipt, Loader2, CheckCircle2, ArrowRightLeft } from 'lucide-react'
 import { api } from '@/lib/api'
 import { useAuthStore } from '@/store/auth'
 import { RestaurantLayout } from '@/components/restaurant/RestaurantLayout'
@@ -60,6 +60,9 @@ export default function MesasPage() {
   const [customTip, setCustomTip] = useState('')
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('PIX')
   const [closingBill, setClosingBill] = useState(false)
+  const [transferSource, setTransferSource] = useState<Table | null>(null)
+  const [transferTargetId, setTransferTargetId] = useState('')
+  const [transferring, setTransferring] = useState(false)
   const qrRef = useRef<HTMLDivElement>(null)
   const { user } = useAuthStore()
 
@@ -98,6 +101,22 @@ export default function MesasPage() {
       toast.error(err?.response?.data?.error || 'Erro ao fechar conta')
     } finally {
       setClosingBill(false)
+    }
+  }
+
+  async function transferTable() {
+    if (!transferSource || !transferTargetId) return
+    setTransferring(true)
+    try {
+      await api.post(`/tables/${transferSource.id}/transfer`, { targetTableId: transferTargetId })
+      toast.success('Mesa transferida com sucesso!')
+      setTransferSource(null)
+      setTransferTargetId('')
+      loadTables()
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error ?? 'Erro ao transferir mesa')
+    } finally {
+      setTransferring(false)
     }
   }
 
@@ -257,18 +276,31 @@ export default function MesasPage() {
                     </div>
 
                     {/* Actions */}
-                    <button
-                      onClick={() => openBill(table)}
-                      className={cn(
-                        'w-full flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-semibold transition-colors',
-                        busy
-                          ? 'bg-amber-500 text-white hover:bg-amber-600'
-                          : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                      )}
-                    >
-                      <Receipt size={12} />
-                      Ver conta
-                    </button>
+                    <div className={cn('flex gap-2', busy ? '' : 'hidden')}>
+                      <button
+                        onClick={() => openBill(table)}
+                        className="flex-1 flex items-center justify-center gap-1.5 bg-amber-500 text-white py-2 rounded-xl text-xs font-semibold hover:bg-amber-600 transition-colors"
+                      >
+                        <Receipt size={12} />
+                        Ver conta
+                      </button>
+                      <button
+                        onClick={() => { setTransferSource(table); setTransferTargetId('') }}
+                        className="flex-1 flex items-center justify-center gap-1.5 border border-amber-300 text-amber-700 py-2 rounded-xl text-xs font-semibold hover:bg-amber-50 transition-colors"
+                      >
+                        <ArrowRightLeft size={12} />
+                        Transferir
+                      </button>
+                    </div>
+                    {!busy && (
+                      <button
+                        onClick={() => openBill(table)}
+                        className="w-full flex items-center justify-center gap-1.5 bg-gray-100 text-gray-600 py-2 rounded-xl text-xs font-semibold hover:bg-gray-200 transition-colors"
+                      >
+                        <Receipt size={12} />
+                        Ver conta
+                      </button>
+                    )}
                     <div className="flex gap-2">
                       <button
                         onClick={() => copyLink(table)}
@@ -392,6 +424,71 @@ export default function MesasPage() {
               >
                 <Download size={14} />
                 Baixar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Transfer modal */}
+      {transferSource && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" onClick={() => setTransferSource(null)}>
+          <div className="absolute inset-0 bg-black/30 backdrop-blur-sm" />
+          <div className="relative bg-white rounded-2xl shadow-xl w-full max-w-sm p-6" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-5">
+              <div>
+                <h2 className="font-bold text-gray-900">Transferir mesa</h2>
+                <p className="text-xs text-gray-400 mt-0.5">
+                  De: {transferSource.label ?? `Mesa ${transferSource.number}`}
+                </p>
+              </div>
+              <button onClick={() => setTransferSource(null)} className="p-1.5 text-gray-400 hover:text-gray-700 rounded-lg hover:bg-gray-50">
+                <X size={16} />
+              </button>
+            </div>
+
+            <p className="text-sm text-gray-600 mb-3">Selecione a mesa de destino (apenas mesas livres):</p>
+
+            <div className="space-y-2 max-h-56 overflow-y-auto mb-5">
+              {activeTables
+                .filter((t) => t.tableStatus === 'FREE' && t.id !== transferSource.id)
+                .map((t) => (
+                  <button
+                    key={t.id}
+                    onClick={() => setTransferTargetId(t.id)}
+                    className={cn(
+                      'w-full flex items-center gap-3 px-4 py-3 rounded-xl border-2 text-left transition-all',
+                      transferTargetId === t.id
+                        ? 'border-gray-900 bg-gray-50'
+                        : 'border-gray-100 hover:border-gray-300'
+                    )}
+                  >
+                    <div className="w-9 h-9 rounded-lg bg-gray-100 flex items-center justify-center font-extrabold text-gray-700 text-sm flex-shrink-0">
+                      {t.number}
+                    </div>
+                    <div>
+                      <p className="text-sm font-semibold text-gray-900">{t.label ?? `Mesa ${t.number}`}</p>
+                      <p className="text-xs text-gray-400">{t.capacity} lugares · Livre</p>
+                    </div>
+                  </button>
+                ))
+              }
+              {activeTables.filter((t) => t.tableStatus === 'FREE' && t.id !== transferSource.id).length === 0 && (
+                <p className="text-center text-sm text-gray-400 py-6">Nenhuma mesa livre disponível.</p>
+              )}
+            </div>
+
+            <div className="flex gap-2">
+              <button onClick={() => setTransferSource(null)} className="flex-1 py-2.5 border border-gray-200 rounded-xl text-sm text-gray-600 hover:bg-gray-50">
+                Cancelar
+              </button>
+              <button
+                onClick={transferTable}
+                disabled={!transferTargetId || transferring}
+                className="flex-1 py-2.5 bg-gray-900 text-white rounded-xl text-sm font-semibold hover:bg-gray-800 disabled:opacity-40 transition-all flex items-center justify-center gap-2"
+              >
+                {transferring ? <Loader2 size={14} className="animate-spin" /> : <ArrowRightLeft size={14} />}
+                {transferring ? 'Transferindo...' : 'Confirmar'}
               </button>
             </div>
           </div>

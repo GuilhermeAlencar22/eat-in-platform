@@ -101,6 +101,8 @@ export default function EventosPage() {
     try {
       const { data } = await api.get('/events')
       setEvents(data)
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error ?? 'Erro ao carregar eventos')
     } finally {
       setLoading(false)
     }
@@ -110,7 +112,7 @@ export default function EventosPage() {
     try {
       const { data } = await api.get('/menu/manage/full')
       const flat: MenuItemFlat[] = data.flatMap((cat: any) =>
-        cat.items.map((item: any) => ({ id: item.id, name: item.name, price: item.price, categoryName: cat.name }))
+        cat.items.map((item: any) => ({ id: item.id, name: item.name, price: Number(item.price), categoryName: cat.name }))
       )
       setMenuItems(flat)
     } catch { /* silently fail */ }

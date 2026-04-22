@@ -3,7 +3,7 @@ import { cn } from '@/lib/utils'
 
 const STATUS_CONFIG: Record<OrderStatus, { label: string; color: string; bg: string; dot: string }> = {
   PENDING: {
-    label: 'Aguardando',
+    label: 'Novo pedido',
     color: 'text-amber-700',
     bg: 'bg-amber-50',
     dot: 'bg-amber-400',

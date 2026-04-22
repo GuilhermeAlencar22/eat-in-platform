@@ -264,6 +264,76 @@ router.post('/:tableId/close-bill', requireAuth, async (req, res, next) => {
   } catch (err) { next(err) }
 })
 
+// Transfer all active orders from one table to another (staff only)
+router.post('/:tableId/transfer', requireAuth, async (req, res, next) => {
+  try {
+    const { targetTableId } = z.object({ targetTableId: z.string() }).parse(req.body)
+    const io: SocketServer = req.app.get('io')
+    const restaurantId = req.staff!.restaurantId
+
+    const [sourceTable, targetTable] = await Promise.all([
+      prisma.table.findFirst({ where: { id: req.params.tableId, restaurantId } }),
+      prisma.table.findFirst({ where: { id: targetTableId, restaurantId } }),
+    ])
+
+    if (!sourceTable) return res.status(404).json({ error: 'Mesa origem não encontrada' })
+    if (!targetTable) return res.status(404).json({ error: 'Mesa destino não encontrada' })
+    if (!targetTable.isActive) return res.status(400).json({ error: 'Mesa destino está inativa' })
+    if (sourceTable.id === targetTable.id) return res.status(400).json({ error: 'Mesa origem e destino são a mesma' })
+    if (targetTable.tableStatus !== 'FREE') {
+      return res.status(409).json({ error: 'Mesa destino não está livre' })
+    }
+
+    // Confirm target has no unpaid/active orders (derived safety check)
+    const targetActiveOrders = await prisma.order.count({
+      where: {
+        tableId: targetTableId,
+        status: { notIn: ['CANCELLED'] },
+        paymentStatus: { not: 'PAID' },
+      },
+    })
+    if (targetActiveOrders > 0) {
+      return res.status(409).json({ error: 'Mesa destino possui pedidos ativos' })
+    }
+
+    await prisma.$transaction(async (tx) => {
+      // Move active orders (not cancelled, not paid)
+      await tx.order.updateMany({
+        where: {
+          tableId: sourceTable.id,
+          status: { notIn: ['CANCELLED'] },
+          paymentStatus: { not: 'PAID' },
+        },
+        data: { tableId: targetTableId },
+      })
+
+      // Move pending waiter calls
+      await tx.waiterCall.updateMany({
+        where: { tableId: sourceTable.id, status: 'PENDING' },
+        data: { tableId: targetTableId },
+      })
+
+      // Update table statuses
+      await tx.table.update({ where: { id: sourceTable.id }, data: { tableStatus: 'FREE' } })
+      await tx.table.update({ where: { id: targetTableId }, data: { tableStatus: 'OCCUPIED' } })
+    })
+
+    const payload = {
+      fromTableId: sourceTable.id,
+      toTableId: targetTable.id,
+      toTableNumber: targetTable.number,
+      toTableLabel: targetTable.label,
+    }
+
+    // Notify client on old table to stop ordering there
+    io.to(`table:${sourceTable.id}`).emit(SOCKET_EVENTS.TABLE_TRANSFERRED, payload)
+    // Notify restaurant dashboard
+    io.to(`restaurant:${restaurantId}`).emit(SOCKET_EVENTS.TABLE_TRANSFERRED, payload)
+
+    return res.json({ success: true, ...payload })
+  } catch (err) { next(err) }
+})
+
 // Update table label/capacity
 router.put('/:tableId', requireAuth, async (req, res, next) => {
   try {

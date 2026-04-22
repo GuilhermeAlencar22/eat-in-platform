@@ -127,15 +127,11 @@ export function CartDrawer({ open, onClose, restaurantSlug, cashbackEnabled = fa
 
       clearCart()
       onClose()
-      if (tableId) {
-        toast.success('Pedido enviado para a cozinha! Acompanhe na conta da mesa.')
+      toast.success('Pedido enviado para a cozinha!')
+      if (isClientFlow) {
+        router.push(`/client/restaurant/${restaurantSlug}/pedido/${order.id}`)
       } else {
-        toast.success('Pedido enviado!')
-        if (isClientFlow) {
-          router.push(`/client/restaurant/${restaurantSlug}/pedido/${order.id}`)
-        } else {
-          router.push(`/menu/${restaurantSlug}/pedido/${order.id}`)
-        }
+        router.push(`/menu/${restaurantSlug}/pedido/${order.id}`)
       }
     } catch (err: any) {
       const msg = err?.response?.data?.error || err?.response?.data?.message || 'Erro ao fazer pedido'

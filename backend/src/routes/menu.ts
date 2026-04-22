@@ -165,6 +165,11 @@ router.get('/:slug/table/:tableId', async (req, res, next) => {
       include: { restaurant: true },
     })
     if (!table) return res.status(404).json({ error: 'Mesa não encontrada' })
+    // Record QR code scan time for inactivity tracking
+    await prisma.table.update({
+      where: { id: table.id },
+      data: { lastActivityAt: new Date() },
+    })
     return res.json(table)
   } catch (err) { next(err) }
 })

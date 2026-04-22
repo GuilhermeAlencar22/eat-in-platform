@@ -93,6 +93,7 @@ export default function TableLandingPage({ params: paramsPromise }: TablePagePro
     )
   }
 
+
   const loggedIn = isAuthenticated()
 
   return (

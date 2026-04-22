@@ -7,6 +7,9 @@ import { ShoppingBag, MapPin, Clock, Megaphone, Tag, User, Coins, Receipt, Chevr
 import { motion, AnimatePresence } from 'framer-motion'
 import Link from 'next/link'
 import { api, imgUrl } from '@/lib/api'
+import { connectSocket, disconnectSocket } from '@/lib/socket'
+import { SOCKET_EVENTS } from '@eatin/shared'
+import type { TableTransferredPayload } from '@eatin/shared'
 
 import { useCartStore } from '@/store/cart'
 import { useCustomerAuth } from '@/store/customerAuth'
@@ -32,19 +35,30 @@ interface ActiveEvent {
 }
 
 function applyPromoToItem(itemId: string, price: number, events: ActiveEvent[]): { finalPrice: number; originalPrice: number | null } {
+  const basePrice = Number(price)
+  let bestPrice = basePrice
+  let matched = false
   for (const ev of events) {
     if (ev.type !== 'PROMOTION' || !ev.discountValue) continue
     const appliesToAll = !ev.items || ev.items.length === 0
     const applies = appliesToAll || ev.items!.some((i) => i.menuItemId === itemId)
     if (!applies) continue
+    const discountValue = Number(ev.discountValue)
+    let candidate = basePrice
     if (ev.discountType === 'PERCENTAGE') {
-      return { finalPrice: price * (1 - ev.discountValue / 100), originalPrice: price }
+      candidate = basePrice * (1 - discountValue / 100)
+    } else if (ev.discountType === 'FIXED') {
+      candidate = Math.max(0, basePrice - discountValue)
+    } else {
+      continue
     }
-    if (ev.discountType === 'FIXED') {
-      return { finalPrice: Math.max(0, price - ev.discountValue), originalPrice: price }
+    if (candidate < bestPrice) {
+      bestPrice = candidate
+      matched = true
     }
   }
-  return { finalPrice: price, originalPrice: null }
+  if (matched) return { finalPrice: bestPrice, originalPrice: basePrice }
+  return { finalPrice: basePrice, originalPrice: null }
 }
 
 interface RestaurantWithMenu extends Restaurant {
@@ -67,6 +81,7 @@ export default function MenuPage() {
   const [waiterCallLoading, setWaiterCallLoading] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
   const [authOpen, setAuthOpen] = useState(false)
+  const [transferred, setTransferred] = useState<TableTransferredPayload | null>(null)
   const sectionRefs = useRef<Record<string, HTMLElement | null>>({})
   const cartCount = useCartStore((s) => s.itemCount())
   const cartTotal = useCartStore((s) => s.total())
@@ -88,6 +103,16 @@ export default function MenuPage() {
       }
     }).finally(() => setLoading(false))
   }, [slug, tableParam, setContext])
+
+  // Re-fetch menu every 60s so promotions that start/end while page is open get reflected
+  useEffect(() => {
+    const id = setInterval(() => {
+      api.get(`/menu/${slug}`).then(({ data }) => {
+        setRestaurant(data)
+      }).catch(() => {})
+    }, 60_000)
+    return () => clearInterval(id)
+  }, [slug])
 
   function scrollToCategory(id: string) {
     setActiveCategory(id)
@@ -113,6 +138,24 @@ export default function MenuPage() {
     window.addEventListener('scroll', onScroll, { passive: true })
     return () => window.removeEventListener('scroll', onScroll)
   }, [restaurant])
+
+  // Listen for staff-initiated table transfer
+  useEffect(() => {
+    if (!resolvedTableId || !restaurant) return
+    const socket = connectSocket()
+    socket.emit(SOCKET_EVENTS.JOIN_TABLE, { restaurantId: restaurant.id, tableId: resolvedTableId })
+
+    function onTransferred(payload: TableTransferredPayload) {
+      if (payload.fromTableId === resolvedTableId) {
+        setTransferred(payload)
+      }
+    }
+    socket.on(SOCKET_EVENTS.TABLE_TRANSFERRED, onTransferred)
+    return () => {
+      socket.off(SOCKET_EVENTS.TABLE_TRANSFERRED, onTransferred)
+      disconnectSocket()
+    }
+  }, [resolvedTableId, restaurant])
 
   async function callWaiter() {
     if (!resolvedTableId || waiterCallLoading) return
@@ -150,6 +193,29 @@ export default function MenuPage() {
       Restaurante não encontrado
     </div>
   )
+
+  // Bloqueio total quando a mesa foi transferida pelo restaurante
+  if (transferred) {
+    return (
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center px-6">
+        <div className="w-full max-w-sm text-center">
+          <div className="w-16 h-16 bg-amber-100 rounded-3xl flex items-center justify-center mx-auto mb-5">
+            <BellRing size={28} className="text-amber-500" />
+          </div>
+          <h2 className="text-xl font-extrabold text-gray-900 mb-2">Mesa transferida</h2>
+          <p className="text-gray-500 text-sm leading-relaxed mb-1">
+            O restaurante transferiu sua mesa para a
+          </p>
+          <p className="text-2xl font-extrabold text-gray-900 mb-4">
+            {transferred.toTableLabel ?? `Mesa ${transferred.toTableNumber}`}
+          </p>
+          <p className="text-gray-400 text-sm leading-relaxed">
+            Escaneie o QR Code da sua nova mesa para continuar fazendo pedidos.
+          </p>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="min-h-screen bg-gray-50 pb-28">
@@ -220,9 +286,9 @@ export default function MenuPage() {
           {restaurant.events.map((ev) => {
             const isPromo = ev.type === 'PROMOTION'
             const discountBadge = ev.discountType === 'PERCENTAGE'
-              ? `${ev.discountValue}% off`
+              ? `${Number(ev.discountValue)}% off`
               : ev.discountType === 'FIXED'
-              ? `R$ ${ev.discountValue?.toFixed(2)} off`
+              ? `R$ ${Number(ev.discountValue).toFixed(2)} off`
               : ev.discountType === 'COMBO'
               ? 'Combo'
               : null
@@ -305,9 +371,9 @@ export default function MenuPage() {
                   return appliesToAll || e.items!.some((i) => i.menuItemId === item.id)
                 })
                 const badgeLabel = badge?.discountType === 'PERCENTAGE'
-                  ? `${badge.discountValue}% off`
+                  ? `${Number(badge.discountValue)}% off`
                   : badge?.discountType === 'FIXED'
-                  ? `R$${badge.discountValue?.toFixed(0)} off`
+                  ? `R$${Number(badge.discountValue).toFixed(0)} off`
                   : null
                 const effectivePromo = originalPrice !== null ? finalPrice : null
                 return (

@@ -162,7 +162,7 @@ export default function HomePage() {
       </main>
 
       <footer className="border-t border-gray-100 bg-white py-6 text-center">
-        <p className="text-xs text-gray-400">© 2025 Eat In · O jeito inteligente de pedir e vender comida</p>
+        <p className="text-xs text-gray-400">© 2026 Eat In · O jeito inteligente de pedir e vender comida</p>
       </footer>
     </div>
   )

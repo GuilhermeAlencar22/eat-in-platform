@@ -19,7 +19,8 @@
     "incremental": true,
     "plugins": [{ "name": "next" }],
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@eatin/shared": ["./src/shared/index.ts"]
     }
   },
   "include": [

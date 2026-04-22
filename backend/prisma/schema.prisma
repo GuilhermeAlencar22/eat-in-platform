@@ -49,10 +49,11 @@ model Table {
   qrCode       String      @unique @default(cuid())
   label        String?
   capacity     Int         @default(4)
-  isActive     Boolean     @default(true)
-  tableStatus  TableStatus @default(FREE)
-  orders       Order[]
-  waiterCalls  WaiterCall[]
+  isActive         Boolean     @default(true)
+  tableStatus      TableStatus @default(FREE)
+  lastActivityAt   DateTime?
+  orders           Order[]
+  waiterCalls      WaiterCall[]
 
   @@unique([restaurantId, number])
   @@index([restaurantId])

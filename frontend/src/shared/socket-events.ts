@@ -29,6 +29,9 @@ export const SOCKET_EVENTS = {
   TABLE_BILL_REQUESTED: 'table:bill_requested',
   TABLE_BILL_CLOSED: 'table:bill_closed',
 
+  // Table transfer (staff only — notifies client on old table)
+  TABLE_TRANSFERRED: 'table:transferred',
+
   // System
   ERROR: 'error',
 } as const
@@ -55,6 +58,13 @@ export interface TableBillPayload {
   tableLabel?: string | null
 }
 
+export interface TableTransferredPayload {
+  fromTableId: string
+  toTableId: string
+  toTableNumber: number
+  toTableLabel?: string | null
+}
+
 export interface ServerToClientEvents {
   [SOCKET_EVENTS.ORDER_NEW]: (order: Order) => void
   [SOCKET_EVENTS.ORDER_STATUS_UPDATED]: (payload: { orderId: string; status: OrderStatus | OrderPaymentStatus }) => void
@@ -65,6 +75,7 @@ export interface ServerToClientEvents {
   [SOCKET_EVENTS.WAITER_CALL_CANCELLED]: (payload: WaiterCallStatusPayload) => void
   [SOCKET_EVENTS.TABLE_BILL_REQUESTED]: (payload: TableBillPayload) => void
   [SOCKET_EVENTS.TABLE_BILL_CLOSED]: (payload: { tableId: string; tableNumber: number }) => void
+  [SOCKET_EVENTS.TABLE_TRANSFERRED]: (payload: TableTransferredPayload) => void
   [SOCKET_EVENTS.ERROR]: (message: string) => void
 }
 
