@@ -29,7 +29,7 @@ interface DeliveryAddress {
 }
 
 export function CartDrawer({ open, onClose, restaurantSlug, cashbackEnabled = false, cashbackRate = 0.02 }: CartDrawerProps) {
-  const { items, updateQuantity, removeItem, clearCart, total, restaurantId, tableId, customerName, setCustomerName } =
+  const { items, updateQuantity, removeItem, clearCart, total, restaurantId, tableId, sessionCode, clearSession, customerName, setCustomerName } =
     useCartStore()
   const { customer, token: customerToken, isAuthenticated, logout, updateAddress } = useCustomerAuth()
   const [loading, setLoading] = useState(false)
@@ -86,6 +86,7 @@ export function CartDrawer({ open, onClose, restaurantSlug, cashbackEnabled = fa
         tableId: tableId || undefined,
         restaurantId,
         orderType,
+        sessionCode: tableId ? (sessionCode || undefined) : undefined,
         customerName: isAuthenticated() ? undefined : (name || undefined),
         ...(isDelivery ? {
           deliveryAddress: {
@@ -100,6 +101,7 @@ export function CartDrawer({ open, onClose, restaurantSlug, cashbackEnabled = fa
           menuItemId: item.menuItem.id,
           quantity: item.quantity,
           notes: item.notes || undefined,
+          selectedOptions: item.selectedOptions?.map((o) => ({ optionId: o.optionId, itemId: o.itemId })) ?? [],
         })),
       }, { headers })
 
@@ -134,7 +136,15 @@ export function CartDrawer({ open, onClose, restaurantSlug, cashbackEnabled = fa
         router.push(`/menu/${restaurantSlug}/pedido/${order.id}`)
       }
     } catch (err: any) {
+      const status = err?.response?.status
       const msg = err?.response?.data?.error || err?.response?.data?.message || 'Erro ao fazer pedido'
+      if (status === 403 && tableId) {
+        clearSession()
+        toast.error('Código da mesa expirado. Escaneie o QR Code novamente.')
+        onClose()
+        router.push(`/menu/${restaurantSlug}/mesa/${tableId}`)
+        return
+      }
       toast.error(msg)
     } finally {
       setLoading(false)
@@ -266,27 +276,31 @@ export function CartDrawer({ open, onClose, restaurantSlug, cashbackEnabled = fa
                         <div key={`${item.menuItem.id}-${index}`} className="flex gap-3 py-1">
                           <div className="flex-1 min-w-0">
                             <p className="font-semibold text-gray-900 text-sm leading-snug">{item.menuItem.name}</p>
+                            {item.selectedOptions && item.selectedOptions.length > 0 && (
+                              <p className="text-xs text-brand-600 mt-0.5 line-clamp-2">
+                                {item.selectedOptions.map((o) => o.itemName).join(', ')}
+                              </p>
+                            )}
                             {item.notes && <p className="text-xs text-gray-400 mt-0.5 line-clamp-1">{item.notes}</p>}
                             <p className="text-brand-500 font-bold text-sm mt-1">
-                              {formatCurrency((item.effectivePrice ?? item.menuItem.price) * item.quantity)}
-                              {item.effectivePrice != null && item.effectivePrice < item.menuItem.price && (
-                                <span className="ml-1.5 text-xs text-gray-400 line-through font-normal">
-                                  {formatCurrency(item.menuItem.price * item.quantity)}
-                                </span>
+                              {formatCurrency(
+                                ((item.effectivePrice ?? item.menuItem.price) +
+                                  (item.selectedOptions ?? []).reduce((s, o) => s + o.priceDelta, 0)) *
+                                  item.quantity
                               )}
                             </p>
                           </div>
                           <div className="flex items-center gap-2 flex-shrink-0">
                             <div className="flex items-center gap-1 bg-gray-100 rounded-xl p-1">
                               <button
-                                onClick={() => updateQuantity(item.menuItem.id, item.quantity - 1)}
+                                onClick={() => updateQuantity(item.menuItem.id, item.quantity - 1, item.notes, item.selectedOptions)}
                                 className="w-8 h-8 rounded-lg bg-white flex items-center justify-center shadow-sm active:scale-90 transition-transform"
                               >
                                 {item.quantity === 1 ? <Trash2 size={13} className="text-red-400" /> : <Minus size={13} />}
                               </button>
                               <span className="w-6 text-center text-sm font-bold">{item.quantity}</span>
                               <button
-                                onClick={() => updateQuantity(item.menuItem.id, item.quantity + 1)}
+                                onClick={() => updateQuantity(item.menuItem.id, item.quantity + 1, item.notes, item.selectedOptions)}
                                 className="w-8 h-8 rounded-lg bg-white flex items-center justify-center shadow-sm active:scale-90 transition-transform"
                               >
                                 <Plus size={13} />

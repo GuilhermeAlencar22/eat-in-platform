@@ -19,6 +19,7 @@ interface Table {
   capacity: number
   isActive: boolean
   tableStatus: string
+  sessionCode: string | null
   orders: { id: string; status: string; paymentStatus: string; total: number; billRequested: boolean }[]
 }
 
@@ -82,6 +83,17 @@ export default function MesasPage() {
       setBill(null)
     } finally {
       setBillLoading(false)
+    }
+  }
+
+  async function resetSession(table: Table) {
+    try {
+      const { data } = await api.post(`/tables/${table.id}/reset-session`)
+      setTables((prev) => prev.map((t) =>
+        t.id === table.id ? { ...t, sessionCode: data.sessionCode, tableStatus: 'OCCUPIED' } : t
+      ))
+    } catch {
+      toast.error('Erro ao gerar token')
     }
   }
 
@@ -275,32 +287,54 @@ export default function MesasPage() {
                       </a>
                     </div>
 
-                    {/* Actions */}
-                    <div className={cn('flex gap-2', busy ? '' : 'hidden')}>
-                      <button
-                        onClick={() => openBill(table)}
-                        className="flex-1 flex items-center justify-center gap-1.5 bg-amber-500 text-white py-2 rounded-xl text-xs font-semibold hover:bg-amber-600 transition-colors"
-                      >
-                        <Receipt size={12} />
-                        Ver conta
-                      </button>
-                      <button
-                        onClick={() => { setTransferSource(table); setTransferTargetId('') }}
-                        className="flex-1 flex items-center justify-center gap-1.5 border border-amber-300 text-amber-700 py-2 rounded-xl text-xs font-semibold hover:bg-amber-50 transition-colors"
-                      >
-                        <ArrowRightLeft size={12} />
-                        Transferir
-                      </button>
-                    </div>
-                    {!busy && (
-                      <button
-                        onClick={() => openBill(table)}
-                        className="w-full flex items-center justify-center gap-1.5 bg-gray-100 text-gray-600 py-2 rounded-xl text-xs font-semibold hover:bg-gray-200 transition-colors"
-                      >
-                        <Receipt size={12} />
-                        Ver conta
-                      </button>
+                    {/* Actions — mesa ocupada */}
+                    {busy && (
+                      <div className="flex gap-2">
+                        <button
+                          onClick={() => openBill(table)}
+                          className="flex-1 flex items-center justify-center gap-1.5 bg-amber-500 text-white py-2 rounded-xl text-xs font-semibold hover:bg-amber-600 transition-colors"
+                        >
+                          <Receipt size={12} />
+                          Ver conta
+                        </button>
+                        <button
+                          onClick={() => { setTransferSource(table); setTransferTargetId('') }}
+                          className="flex-1 flex items-center justify-center gap-1.5 border border-amber-300 text-amber-700 py-2 rounded-xl text-xs font-semibold hover:bg-amber-50 transition-colors"
+                        >
+                          <ArrowRightLeft size={12} />
+                          Transferir
+                        </button>
+                      </div>
                     )}
+
+                    {/* Token — ocupada: exibe código; livre: exibe botão "Gerar Token" */}
+                    {busy ? (
+                      table.sessionCode && (
+                        <div className="flex items-center justify-between bg-brand-50 border border-brand-100 rounded-xl px-3 py-2.5">
+                          <div>
+                            <p className="text-[10px] text-brand-500 font-semibold uppercase tracking-wide leading-none mb-1">Token da mesa</p>
+                            <p className="text-2xl font-extrabold text-brand-700 tracking-[0.2em] leading-none">{table.sessionCode}</p>
+                          </div>
+                        </div>
+                      )
+                    ) : (
+                      <div className="flex gap-2">
+                        <button
+                          onClick={() => openBill(table)}
+                          className="flex-1 flex items-center justify-center gap-1.5 bg-gray-100 text-gray-600 py-2 rounded-xl text-xs font-semibold hover:bg-gray-200 transition-colors"
+                        >
+                          <Receipt size={12} />
+                          Ver conta
+                        </button>
+                        <button
+                          onClick={() => resetSession(table)}
+                          className="flex-1 flex items-center justify-center gap-1.5 border border-brand-200 text-brand-600 py-2 rounded-xl text-xs font-semibold hover:bg-brand-50 transition-colors"
+                        >
+                          Gerar Token
+                        </button>
+                      </div>
+                    )}
+
                     <div className="flex gap-2">
                       <button
                         onClick={() => copyLink(table)}

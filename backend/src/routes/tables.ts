@@ -5,6 +5,7 @@ import { prisma } from '../lib/prisma'
 import { requireAuth } from '../middleware/auth'
 import { SOCKET_EVENTS } from '../shared'
 import { toNum, round2 } from '../lib/decimal'
+import { generateSessionCode } from '../lib/sessionCode'
 
 const router = Router()
 
@@ -105,6 +106,7 @@ router.post('/configure', requireAuth, async (req, res, next) => {
         label: `Mesa ${existing.length + i + 1}`,
         capacity: 4,
         restaurantId,
+        sessionCode: generateSessionCode(),
       }))
       await prisma.table.createMany({ data: toCreate })
     } else if (existing.length > count) {
@@ -248,7 +250,7 @@ router.post('/:tableId/close-bill', requireAuth, async (req, res, next) => {
 
     await prisma.table.update({
       where: { id: table.id },
-      data: { tableStatus: 'FREE' },
+      data: { tableStatus: 'FREE', sessionCode: null },
     })
 
     io.to(`restaurant:${table.restaurantId}`).emit(SOCKET_EVENTS.TABLE_BILL_CLOSED, {
@@ -331,6 +333,43 @@ router.post('/:tableId/transfer', requireAuth, async (req, res, next) => {
     io.to(`restaurant:${restaurantId}`).emit(SOCKET_EVENTS.TABLE_TRANSFERRED, payload)
 
     return res.json({ success: true, ...payload })
+  } catch (err) { next(err) }
+})
+
+// Staff - reset session code for a table (generates new code, invalidates old clients)
+router.post('/:tableId/reset-session', requireAuth, async (req, res, next) => {
+  try {
+    const table = await prisma.table.findFirst({
+      where: { id: req.params.tableId, restaurantId: req.staff!.restaurantId },
+    })
+    if (!table) return res.status(404).json({ error: 'Mesa não encontrada' })
+
+    const newCode = generateSessionCode()
+    await prisma.table.update({
+      where: { id: table.id },
+      data: { sessionCode: newCode, tableStatus: 'OCCUPIED' },
+    })
+
+    return res.json({ success: true, sessionCode: newCode })
+  } catch (err) { next(err) }
+})
+
+// Public - validate session code and join a table session
+router.post('/:tableId/join', async (req, res, next) => {
+  try {
+    const { sessionCode } = z.object({ sessionCode: z.string() }).parse(req.body)
+
+    const table = await prisma.table.findFirst({
+      where: { id: req.params.tableId, isActive: true },
+      select: { id: true, sessionCode: true, number: true, label: true },
+    })
+    if (!table) return res.status(404).json({ error: 'Mesa não encontrada' })
+
+    if (!table.sessionCode || table.sessionCode !== sessionCode) {
+      return res.status(403).json({ error: 'Código inválido. Verifique o código com o garçom.' })
+    }
+
+    return res.json({ success: true, tableId: table.id })
   } catch (err) { next(err) }
 })
 

@@ -51,6 +51,7 @@ model Table {
   capacity     Int         @default(4)
   isActive         Boolean     @default(true)
   tableStatus      TableStatus @default(FREE)
+  sessionCode      String?
   lastActivityAt   DateTime?
   orders           Order[]
   waiterCalls      WaiterCall[]
@@ -101,23 +102,50 @@ model Category {
 }
 
 model MenuItem {
-  id              String      @id @default(cuid())
+  id              String               @id @default(cuid())
   name            String
   description     String?
-  price           Decimal     @db.Decimal(10, 2)
+  price           Decimal              @db.Decimal(10, 2)
   image           String?
   categoryId      String
-  category        Category    @relation(fields: [categoryId], references: [id], onDelete: Cascade)
-  available       Boolean     @default(true)
+  category        Category             @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  available       Boolean              @default(true)
   preparationTime Int?
-  tags            String[]    @default([])
+  tags            String[]             @default([])
+  options         ProductOption[]
   orderItems      OrderItem[]
   eventItems      EventItem[]
-  createdAt       DateTime    @default(now())
-  updatedAt       DateTime    @updatedAt
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
 
   @@index([categoryId])
   @@map("menu_items")
+}
+
+model ProductOption {
+  id         String              @id @default(cuid())
+  menuItemId String
+  menuItem   MenuItem            @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  name       String
+  required   Boolean             @default(false)
+  position   Int                 @default(0)
+  items      ProductOptionItem[]
+
+  @@index([menuItemId])
+  @@map("product_options")
+}
+
+model ProductOptionItem {
+  id         String        @id @default(cuid())
+  optionId   String
+  option     ProductOption @relation(fields: [optionId], references: [id], onDelete: Cascade)
+  name       String
+  priceDelta Decimal       @default(0) @db.Decimal(10, 2)
+  position   Int           @default(0)
+  selectedIn OrderItemOption[]
+
+  @@index([optionId])
+  @@map("product_option_items")
 }
 
 model Order {
@@ -227,19 +255,35 @@ enum WaiterCallStatus {
 }
 
 model OrderItem {
-  id            String    @id @default(cuid())
-  orderId       String
-  order         Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  menuItemId    String?
-  menuItem      MenuItem? @relation(fields: [menuItemId], references: [id], onDelete: SetNull)
-  quantity      Int
-  price         Decimal   @db.Decimal(10, 2)
-  nameSnapshot  String
-  priceSnapshot Decimal   @db.Decimal(10, 2)
-  notes         String?
+  id              String            @id @default(cuid())
+  orderId         String
+  order           Order             @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  menuItemId      String?
+  menuItem        MenuItem?         @relation(fields: [menuItemId], references: [id], onDelete: SetNull)
+  quantity        Int
+  price           Decimal           @db.Decimal(10, 2)
+  nameSnapshot    String
+  priceSnapshot   Decimal           @db.Decimal(10, 2)
+  notes           String?
+  selectedOptions OrderItemOption[]
 
   @@index([orderId])
   @@map("order_items")
+}
+
+model OrderItemOption {
+  id         String            @id @default(cuid())
+  orderItemId String
+  orderItem  OrderItem         @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  optionId   String
+  itemId     String
+  optionItem ProductOptionItem @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  optionName String
+  itemName   String
+  priceDelta Decimal           @db.Decimal(10, 2)
+
+  @@index([orderItemId])
+  @@map("order_item_options")
 }
 
 model Payment {

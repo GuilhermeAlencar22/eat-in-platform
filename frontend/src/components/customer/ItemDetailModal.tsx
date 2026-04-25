@@ -4,7 +4,7 @@ import { useState } from 'react'
 import Image from 'next/image'
 import { X, Plus, Minus, Clock } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
-import type { MenuItem } from '@eatin/shared'
+import type { MenuItem, ProductOption, SelectedOption } from '@eatin/shared'
 import { formatCurrency } from '@/lib/utils'
 import { useCartStore } from '@/store/cart'
 import { Button } from '../ui/Button'
@@ -18,21 +18,91 @@ interface ItemDetailModalProps {
 export function ItemDetailModal({ item: itemProp, onClose }: ItemDetailModalProps) {
   const [quantity, setQuantity] = useState(1)
   const [notes, setNotes] = useState('')
+  const [selections, setSelections] = useState<Record<string, string[]>>({})
   const addItem = useCartStore((s) => s.addItem)
 
   if (!itemProp) return null
 
   const item = 'item' in itemProp ? itemProp.item : itemProp
   const effectivePrice = 'item' in itemProp ? itemProp.effectivePrice : undefined
+  const options = item.options ?? []
+
+  function toggleSelection(optionId: string, itemId: string) {
+    setSelections((prev) => ({ ...prev, [optionId]: [itemId] }))
+  }
+
+  function isSelected(optionId: string, itemId: string) {
+    return (selections[optionId] ?? []).includes(itemId)
+  }
+
+  function validateAndBuildSelectedOptions(): SelectedOption[] | null {
+    for (const option of options) {
+      const chosen = selections[option.id] ?? []
+      if (option.required && chosen.length === 0) {
+        toast.error(`Escolha uma opção para "${option.name}"`)
+        return null
+      }
+    }
+    const result: SelectedOption[] = []
+    for (const option of options) {
+      for (const itemId of selections[option.id] ?? []) {
+        const optItem = option.items.find((i) => i.id === itemId)!
+        result.push({
+          optionId: option.id,
+          itemId,
+          optionName: option.name,
+          itemName: optItem.name,
+          priceDelta: optItem.priceDelta,
+        })
+      }
+    }
+    return result
+  }
+
+  const pendingRequired = options.filter((o) => o.required && !selections[o.id]?.length)
+
+  // Se todas as opções definem preço (todos os items têm priceDelta > 0 e base = 0),
+  // o preço final é só a soma dos deltas (sem somar base).
+  // Detecta isso: produto tem required options e price base é 0 ou todas as opções têm priceDelta != 0.
+  const allRequiredHavePrice = options
+    .filter((o) => o.required)
+    .every((o) => o.items.every((oi) => oi.priceDelta !== 0))
+  const baseIsZero = item.price === 0
+  const priceFromOptionsOnly = baseIsZero || allRequiredHavePrice
+
+  const optionsDelta = options.reduce((sum, option) => {
+    for (const itemId of selections[option.id] ?? []) {
+      const optItem = option.items.find((i) => i.id === itemId)
+      if (optItem) sum += optItem.priceDelta
+    }
+    return sum
+  }, 0)
+
+  // Base a usar no cálculo
+  const basePrice = priceFromOptionsOnly ? 0 : (effectivePrice ?? item.price)
+  const unitPrice = basePrice + optionsDelta
+
+  // Preço mínimo para exibir antes de escolher (só opções obrigatórias)
+  const minRequiredPrice = options
+    .filter((o) => o.required)
+    .reduce((sum, o) => {
+      const min = o.items.reduce((m, oi) => Math.min(m, oi.priceDelta), Infinity)
+      return sum + (isFinite(min) ? min : 0)
+    }, 0)
 
   function handleAdd() {
+    const selectedOptions = validateAndBuildSelectedOptions()
+    if (selectedOptions === null) return
+    // Passa basePrice=0 quando o preço vem das opções, para o carrinho calcular só o delta
+    const priceForCart = priceFromOptionsOnly ? 0 : (effectivePrice ?? undefined)
     for (let i = 0; i < quantity; i++) {
-      addItem(item!, notes, effectivePrice)
+      addItem(item!, notes, priceForCart, selectedOptions)
     }
     toast.success(`${item!.name} adicionado ao carrinho`)
     onClose()
     setQuantity(1)
     setNotes('')
+    setSelections({})
   }
 
   return (
@@ -72,11 +142,14 @@ export function ItemDetailModal({ item: itemProp, onClose }: ItemDetailModalProp
             <div className="flex items-start justify-between gap-3">
               <h2 className="text-xl font-bold text-gray-900 leading-tight">{item.name}</h2>
               <div className="flex flex-col items-end flex-shrink-0">
-                <span className="text-xl font-bold text-brand-500">
-                  {formatCurrency(effectivePrice ?? item.price)}
-                </span>
-                {effectivePrice != null && effectivePrice < item.price && (
-                  <span className="text-sm text-gray-400 line-through">{formatCurrency(item.price)}</span>
+                {pendingRequired.length > 0 && priceFromOptionsOnly ? (
+                  <span className="text-base font-semibold text-gray-400">
+                    A partir de {formatCurrency(minRequiredPrice)}
+                  </span>
+                ) : (
+                  <span className="text-xl font-bold text-brand-500">
+                    {formatCurrency(unitPrice)}
+                  </span>
                 )}
               </div>
             </div>
@@ -101,6 +174,65 @@ export function ItemDetailModal({ item: itemProp, onClose }: ItemDetailModalProp
                 ))}
               </div>
             )}
+
+            {/* Options */}
+            {options.map((option) => (
+              <div key={option.id} className="mt-5">
+                <div className="flex items-center gap-2 mb-2">
+                  <span className="text-sm font-bold text-gray-800">{option.name}</span>
+                  {option.required ? (
+                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                      pendingRequired.some((p) => p.id === option.id)
+                        ? 'bg-red-100 text-red-600'
+                        : 'bg-emerald-100 text-emerald-600'
+                    }`}>
+                      {pendingRequired.some((p) => p.id === option.id) ? 'Obrigatório' : 'Escolhido ✓'}
+                    </span>
+                  ) : (
+                    <span className="text-[10px] font-semibold bg-gray-100 text-gray-400 px-2 py-0.5 rounded-full">
+                      Opcional
+                    </span>
+                  )}
+                </div>
+                <div className="space-y-2">
+                  {option.items.map((optItem) => {
+                    const selected = isSelected(option.id, optItem.id)
+                    return (
+                      <button
+                        key={optItem.id}
+                        type="button"
+                        onClick={() => toggleSelection(option.id, optItem.id)}
+                        className={`w-full flex items-center justify-between px-4 py-3 rounded-xl border-2 transition-all text-left ${
+                          selected
+                            ? 'border-brand-500 bg-brand-50'
+                            : 'border-gray-200 bg-white hover:border-gray-300'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3">
+                          <div
+                            className={`w-[18px] h-[18px] rounded-full border-2 flex items-center justify-center flex-shrink-0 transition-colors ${
+                              selected ? 'border-brand-500' : 'border-gray-300'
+                            }`}
+                          >
+                            {selected && <div className="w-2.5 h-2.5 rounded-full bg-brand-500" />}
+                          </div>
+                          <span className={`text-sm font-medium ${selected ? 'text-brand-800' : 'text-gray-700'}`}>
+                            {optItem.name}
+                          </span>
+                        </div>
+                        {optItem.priceDelta !== 0 && (
+                          <span className="text-sm font-semibold flex-shrink-0 text-gray-700">
+                            {priceFromOptionsOnly
+                              ? formatCurrency(optItem.priceDelta)
+                              : `${optItem.priceDelta > 0 ? '+' : ''}${formatCurrency(optItem.priceDelta)}`}
+                          </span>
+                        )}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            ))}
 
             <div className="mt-5">
               <label className="block text-sm font-semibold text-gray-700 mb-2">
@@ -133,8 +265,10 @@ export function ItemDetailModal({ item: itemProp, onClose }: ItemDetailModalProp
               </button>
             </div>
 
-            <Button onClick={handleAdd} className="flex-1" size="lg">
-              Adicionar • {formatCurrency(item.price * quantity)}
+            <Button onClick={handleAdd} disabled={pendingRequired.length > 0} className="flex-1" size="lg">
+              {pendingRequired.length > 0
+                ? `Escolha ${pendingRequired.map((p) => p.name).join(', ')}`
+                : `Adicionar • ${formatCurrency(unitPrice * quantity)}`}
             </Button>
           </div>
         </motion.div>

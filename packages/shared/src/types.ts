@@ -78,6 +78,23 @@ export interface Category {
   items?: MenuItem[]
 }
 
+export interface ProductOptionItem {
+  id: string
+  optionId: string
+  name: string
+  priceDelta: number
+  position: number
+}
+
+export interface ProductOption {
+  id: string
+  menuItemId: string
+  name: string
+  required: boolean
+  position: number
+  items: ProductOptionItem[]
+}
+
 export interface MenuItem {
   id: string
   name: string
@@ -89,6 +106,7 @@ export interface MenuItem {
   available: boolean
   preparationTime: number | null
   tags: string[]
+  options?: ProductOption[]
 }
 
 export interface Order {
@@ -117,6 +135,16 @@ export interface Order {
   updatedAt: Date
 }
 
+export interface OrderItemOption {
+  id: string
+  orderItemId: string
+  optionId: string
+  itemId: string
+  optionName: string
+  itemName: string
+  priceDelta: number
+}
+
 export interface OrderItem {
   id: string
   orderId: string
@@ -127,6 +155,7 @@ export interface OrderItem {
   nameSnapshot: string
   priceSnapshot: number
   notes: string | null
+  selectedOptions?: OrderItemOption[]
 }
 
 export interface Payment {
@@ -166,11 +195,20 @@ export interface DashboardStats {
   topItems: { name: string; quantity: number; revenue: number }[]
 }
 
+export interface SelectedOption {
+  optionId: string
+  itemId: string
+  optionName: string
+  itemName: string
+  priceDelta: number
+}
+
 export interface CartItem {
   menuItem: MenuItem
   quantity: number
   notes: string
   effectivePrice?: number // discounted price, if a promotion applies
+  selectedOptions?: SelectedOption[]
 }
 
 export interface Customer {

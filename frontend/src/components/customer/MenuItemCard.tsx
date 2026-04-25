@@ -19,8 +19,14 @@ export function MenuItemCard({ item, onSelect, discountedPrice, promoPrice, prom
   const addItem = useCartStore((s) => s.addItem)
   const cartItems = useCartStore((s) => s.items)
   const effectivePrice = discountedPrice ?? promoPrice ?? null
-  const displayPrice = effectivePrice ?? item.price
-  const originalPrice = effectivePrice != null ? item.price : null
+  // Se produto tem opções required com priceDelta, preço vem das opções
+  const requiredOptions = item.options?.filter((o) => o.required) ?? []
+  const priceFromOptions = requiredOptions.length > 0 && requiredOptions.every((o) => o.items.some((i) => i.priceDelta > 0))
+  const minOptionPrice = priceFromOptions
+    ? requiredOptions.reduce((sum, o) => sum + Math.min(...o.items.map((i) => i.priceDelta)), 0)
+    : null
+  const displayPrice = priceFromOptions ? (minOptionPrice ?? item.price) : (effectivePrice ?? item.price)
+  const originalPrice = !priceFromOptions && effectivePrice != null ? item.price : null
   const qtyInCart = cartItems.filter((i) => i.menuItem.id === item.id).reduce((s, i) => s + i.quantity, 0)
 
   return (
@@ -50,6 +56,7 @@ export function MenuItemCard({ item, onSelect, discountedPrice, promoPrice, prom
         <div className="flex items-center justify-between">
           <div>
             <div className="flex items-baseline gap-1.5">
+              {priceFromOptions && <span className="text-xs text-gray-400 font-normal">a partir de</span>}
               <span className="font-bold text-gray-900">{formatCurrency(displayPrice)}</span>
               {originalPrice != null && (
                 <span className="text-xs text-gray-400 line-through">{formatCurrency(originalPrice)}</span>
@@ -60,7 +67,12 @@ export function MenuItemCard({ item, onSelect, discountedPrice, promoPrice, prom
           <button
             onClick={(e) => {
               e.stopPropagation()
-              addItem(item, '', effectivePrice ?? undefined)
+              const hasRequired = item.options?.some((o) => o.required)
+              if (hasRequired) {
+                onSelect(item)
+              } else {
+                addItem(item, '', effectivePrice ?? undefined)
+              }
             }}
             className="relative w-11 h-11 rounded-xl bg-brand-500 text-white flex items-center justify-center hover:bg-brand-600 active:scale-90 transition-all shadow-sm"
           >

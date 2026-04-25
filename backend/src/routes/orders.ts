@@ -6,6 +6,7 @@ import { requireAuth } from '../middleware/auth'
 import { verifyCustomerToken } from '../lib/jwt'
 import { SOCKET_EVENTS } from '../shared'
 import { toNum, round2 } from '../lib/decimal'
+import { generateSessionCode } from '../lib/sessionCode'
 
 
 const router = Router()
@@ -22,6 +23,7 @@ const createOrderSchema = z.object({
   tableId: z.string().optional(),
   restaurantId: z.string(),
   orderType: z.enum(['TABLE', 'DELIVERY']).optional().default('TABLE'),
+  sessionCode: z.string().optional(),
   customerName: z.string().optional(),
   notes: z.string().optional(),
   deliveryAddress: deliveryAddressSchema.optional(),
@@ -31,6 +33,10 @@ const createOrderSchema = z.object({
       menuItemId: z.string(),
       quantity: z.number().min(1),
       notes: z.string().optional(),
+      selectedOptions: z.array(z.object({
+        optionId: z.string(),
+        itemId: z.string(),
+      })).default([]),
     })
   ).min(1),
 })
@@ -79,13 +85,11 @@ router.post('/', async (req, res, next) => {
       if (!data.tableId) return res.status(400).json({ error: 'Mesa é obrigatória para pedidos de mesa' })
       const table = await prisma.table.findFirst({
         where: { id: data.tableId, restaurantId: data.restaurantId, isActive: true },
-        select: { id: true, lastActivityAt: true },
+        select: { id: true, sessionCode: true },
       })
       if (!table) return res.status(404).json({ error: 'Mesa não encontrada' })
-      // Block orders from tables that have been inactive for more than 30 minutes
-      const INACTIVITY_LIMIT_MS = 30 * 60 * 1000
-      if (!table.lastActivityAt || Date.now() - table.lastActivityAt.getTime() > INACTIVITY_LIMIT_MS) {
-        return res.status(403).json({ error: 'Sessão expirada. Escaneie o QR Code da mesa novamente.' })
+      if (!table.sessionCode || table.sessionCode !== data.sessionCode) {
+        return res.status(403).json({ error: 'Código da mesa inválido. Escaneie o QR Code e informe o código.' })
       }
     }
 
@@ -104,12 +108,42 @@ router.post('/', async (req, res, next) => {
         available: true,
         category: { restaurantId: data.restaurantId },
       },
+      include: { options: { include: { items: true } } },
     })
     if (menuItems.length !== data.items.length) {
       return res.status(400).json({ error: 'Um ou mais itens estão indisponíveis' })
     }
 
     const menuItemMap = new Map(menuItems.map((m) => [m.id, m]))
+
+    // Validate required options and resolve priceDelta per order item
+    for (const orderItem of data.items) {
+      const menuItem = menuItemMap.get(orderItem.menuItemId)!
+      for (const option of menuItem.options) {
+        const chosen = orderItem.selectedOptions.filter((s) => s.optionId === option.id)
+        if (option.required && chosen.length === 0) {
+          return res.status(400).json({ error: `Opção obrigatória não preenchida: "${option.name}" em "${menuItem.name}"` })
+        }
+        if (chosen.length > 1) {
+          return res.status(400).json({ error: `Opção "${option.name}" aceita apenas uma escolha` })
+        }
+        for (const sel of chosen) {
+          const optItem = option.items.find((oi) => oi.id === sel.itemId)
+          if (!optItem) {
+            return res.status(400).json({ error: `Item de opção inválido em "${option.name}"` })
+          }
+        }
+      }
+    }
+
+    function getOptionsDelta(menuItemId: string, selectedOptions: { optionId?: string; itemId?: string }[]): number {
+      const menuItem = menuItemMap.get(menuItemId)!
+      return selectedOptions.reduce((sum, sel) => {
+        const opt = menuItem.options.find((o) => o.id === sel.optionId)
+        const optItem = opt?.items.find((oi) => oi.id === sel.itemId)
+        return sum + (optItem ? toNum(optItem.priceDelta) : 0)
+      }, 0)
+    }
 
     // Fetch active promotions for this restaurant
     const now = new Date()
@@ -142,7 +176,8 @@ router.post('/', async (req, res, next) => {
 
     const subtotal = data.items.reduce((sum, item) => {
       const base = toNum(menuItemMap.get(item.menuItemId)!.price)
-      return sum + getDiscountedPrice(item.menuItemId, base) * item.quantity
+      const delta = getOptionsDelta(item.menuItemId, item.selectedOptions)
+      return sum + (getDiscountedPrice(item.menuItemId, base) + delta) * item.quantity
     }, 0)
 
     const tip = round2(data.tip ?? 0)
@@ -185,7 +220,8 @@ router.post('/', async (req, res, next) => {
           create: data.items.map((item) => {
             const menuItem = menuItemMap.get(item.menuItemId)!
             const basePrice = toNum(menuItem.price)
-            const finalPrice = getDiscountedPrice(item.menuItemId, basePrice)
+            const delta = getOptionsDelta(item.menuItemId, item.selectedOptions)
+            const finalPrice = round2(getDiscountedPrice(item.menuItemId, basePrice) + delta)
             return {
               menuItemId: item.menuItemId,
               quantity: item.quantity,
@@ -193,11 +229,24 @@ router.post('/', async (req, res, next) => {
               nameSnapshot: menuItem.name,
               priceSnapshot: basePrice,
               notes: item.notes,
+              selectedOptions: item.selectedOptions.length > 0 ? {
+                create: item.selectedOptions.map((sel) => {
+                  const opt = menuItem.options.find((o) => o.id === sel.optionId)!
+                  const optItem = opt.items.find((oi) => oi.id === sel.itemId)!
+                  return {
+                    optionId: sel.optionId,
+                    itemId: sel.itemId,
+                    optionName: opt.name,
+                    itemName: optItem.name,
+                    priceDelta: toNum(optItem.priceDelta),
+                  }
+                }),
+              } : undefined,
             }
           }),
         },
       },
-      include: { items: { include: { menuItem: true } }, table: true },
+      include: { items: { include: { menuItem: true, selectedOptions: true } }, table: true },
     })
 
     // Mark table as occupied and refresh activity when a table order is placed
@@ -342,6 +391,10 @@ router.patch('/:orderId/items', async (req, res, next) => {
         menuItemId: z.string(),
         quantity: z.number().min(1),
         notes: z.string().optional(),
+        selectedOptions: z.array(z.object({
+          optionId: z.string(),
+          itemId: z.string(),
+        })).default([]),
       })).min(1),
     }).parse(req.body)
 
@@ -374,11 +427,34 @@ router.patch('/:orderId/items', async (req, res, next) => {
         available: true,
         category: { restaurantId: order.restaurantId },
       },
+      include: { options: { include: { items: true } } },
     })
     if (menuItems.length !== items.length) {
       return res.status(400).json({ error: 'Um ou mais itens estão indisponíveis' })
     }
     const menuItemMap = new Map(menuItems.map((m) => [m.id, m]))
+
+    for (const orderItem of items) {
+      const menuItem = menuItemMap.get(orderItem.menuItemId)!
+      for (const option of menuItem.options) {
+        const chosen = orderItem.selectedOptions.filter((s) => s.optionId === option.id)
+        if (option.required && chosen.length === 0) {
+          return res.status(400).json({ error: `Opção obrigatória não preenchida: "${option.name}" em "${menuItem.name}"` })
+        }
+        if (chosen.length > 1) {
+          return res.status(400).json({ error: `Opção "${option.name}" aceita apenas uma escolha` })
+        }
+      }
+    }
+
+    function getPatchOptionsDelta(menuItemId: string, selectedOptions: { optionId?: string; itemId?: string }[]): number {
+      const menuItem = menuItemMap.get(menuItemId)!
+      return selectedOptions.reduce((sum, sel) => {
+        const opt = menuItem.options.find((o) => o.id === sel.optionId)
+        const optItem = opt?.items.find((oi) => oi.id === sel.itemId)
+        return sum + (optItem ? toNum(optItem.priceDelta) : 0)
+      }, 0)
+    }
 
     // Fetch active promotions (reuse same logic as order creation)
     const now = new Date()
@@ -410,7 +486,8 @@ router.patch('/:orderId/items', async (req, res, next) => {
 
     const subtotal = items.reduce((sum, item) => {
       const base = toNum(menuItemMap.get(item.menuItemId)!.price)
-      return sum + getDiscountedPrice(item.menuItemId, base) * item.quantity
+      const delta = getPatchOptionsDelta(item.menuItemId, item.selectedOptions)
+      return sum + (getDiscountedPrice(item.menuItemId, base) + delta) * item.quantity
     }, 0)
     const newTotal = round2(subtotal + toNum(order.tip))
 
@@ -425,18 +502,32 @@ router.patch('/:orderId/items', async (req, res, next) => {
             create: items.map((item) => {
               const menuItem = menuItemMap.get(item.menuItemId)!
               const basePrice = toNum(menuItem.price)
+              const delta = getPatchOptionsDelta(item.menuItemId, item.selectedOptions)
               return {
                 menuItemId: item.menuItemId,
                 quantity: item.quantity,
-                price: getDiscountedPrice(item.menuItemId, basePrice),
+                price: round2(getDiscountedPrice(item.menuItemId, basePrice) + delta),
                 nameSnapshot: menuItem.name,
                 priceSnapshot: basePrice,
                 notes: item.notes ?? null,
+                selectedOptions: item.selectedOptions.length > 0 ? {
+                  create: item.selectedOptions.map((sel) => {
+                    const opt = menuItem.options.find((o) => o.id === sel.optionId)!
+                    const optItem = opt.items.find((oi) => oi.id === sel.itemId)!
+                    return {
+                      optionId: sel.optionId,
+                      itemId: sel.itemId,
+                      optionName: opt.name,
+                      itemName: optItem.name,
+                      priceDelta: toNum(optItem.priceDelta),
+                    }
+                  }),
+                } : undefined,
               }
             }),
           },
         },
-        include: { items: { include: { menuItem: true } }, table: true },
+        include: { items: { include: { menuItem: true, selectedOptions: true } }, table: true },
       })
     })
 
@@ -957,10 +1048,10 @@ router.post('/table/:tableId/checkout', async (req, res, next) => {
       })
     }
 
-    // Free the table
+    // Free the table and rotate session code to invalidate previous customers
     await prisma.table.update({
       where: { id: tableId },
-      data: { tableStatus: 'FREE' },
+      data: { tableStatus: 'FREE', sessionCode: null },
     })
 
     io.to(`restaurant:${table.restaurantId}`).emit(SOCKET_EVENTS.TABLE_BILL_CLOSED, {
