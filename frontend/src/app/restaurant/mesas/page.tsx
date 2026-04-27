@@ -23,27 +23,16 @@ interface Table {
   orders: { id: string; status: string; paymentStatus: string; total: number; billRequested: boolean }[]
 }
 
-type PaymentMethod = 'CREDIT_CARD' | 'DEBIT_CARD' | 'PIX' | 'CASH'
-
 interface BillItem { menuItemId: string; name: string; quantity: number; unitPrice: number; total: number }
+interface CustomerBillGroup {
+  customerId: string | null; guestId: string | null; customerName: string
+  items: BillItem[]; subtotal: number
+}
 interface TableBill {
   tableId: string; tableNumber: number; tableLabel: string | null; tableStatus: string
-  items: BillItem[]; subtotal: number
+  items: BillItem[]; subtotal: number; customerGroups: CustomerBillGroup[]
   deliveredOrders: { id: string }[]; inProgressOrders: { id: string; status: string; number: number }[]
 }
-
-const PAYMENT_METHODS: { value: PaymentMethod; label: string }[] = [
-  { value: 'PIX', label: 'Pix' },
-  { value: 'CREDIT_CARD', label: 'Crédito' },
-  { value: 'DEBIT_CARD', label: 'Débito' },
-  { value: 'CASH', label: 'Dinheiro' },
-]
-
-const TIP_OPTIONS = [
-  { label: '5%', value: 0.05 },
-  { label: '10%', value: 0.10 },
-  { label: '15%', value: 0.15 },
-]
 
 export default function MesasPage() {
   const [tables, setTables] = useState<Table[]>([])
@@ -56,11 +45,9 @@ export default function MesasPage() {
   const [billTable, setBillTable] = useState<Table | null>(null)
   const [bill, setBill] = useState<TableBill | null>(null)
   const [billLoading, setBillLoading] = useState(false)
-  const [tipMode, setTipMode] = useState<'percent' | 'custom'>('percent')
-  const [tipPercent, setTipPercent] = useState(0.1)
-  const [customTip, setCustomTip] = useState('')
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('PIX')
   const [closingBill, setClosingBill] = useState(false)
+  const [confirmClose, setConfirmClose] = useState(false)
+  const [billClosed, setBillClosed] = useState<false | 'success' | 'already_paid'>(false)
   const [transferSource, setTransferSource] = useState<Table | null>(null)
   const [transferTargetId, setTransferTargetId] = useState('')
   const [transferring, setTransferring] = useState(false)
@@ -71,10 +58,8 @@ export default function MesasPage() {
     setBillTable(table)
     setBill(null)
     setBillLoading(true)
-    setTipMode('percent')
-    setTipPercent(0.1)
-    setCustomTip('')
-    setPaymentMethod('PIX')
+    setConfirmClose(false)
+    setBillClosed(false as false)
     try {
       const { data } = await api.get(`/tables/${table.id}/bill`)
       setBill(data)
@@ -99,18 +84,20 @@ export default function MesasPage() {
 
   async function closeBill() {
     if (!billTable || !bill) return
-    const tipValue = tipMode === 'percent'
-      ? parseFloat((bill.subtotal * tipPercent).toFixed(2))
-      : parseFloat(parseFloat(customTip || '0').toFixed(2))
     setClosingBill(true)
+    setConfirmClose(false)
     try {
-      await api.post(`/tables/${billTable.id}/close-bill`, { method: paymentMethod, tip: tipValue })
-      toast.success('Conta fechada! Mesa liberada.')
-      setBillTable(null)
-      setBill(null)
+      await api.post(`/tables/${billTable.id}/close-bill`, {})
+      setBillClosed('success')
       loadTables()
     } catch (err: any) {
-      toast.error(err?.response?.data?.error || 'Erro ao fechar conta')
+      const msg = err?.response?.data?.error ?? 'Erro ao fechar conta'
+      if (err?.response?.status === 400 && msg.includes('Nenhum pedido')) {
+        setBillClosed('already_paid')
+        loadTables()
+      } else {
+        toast.error(msg)
+      }
     } finally {
       setClosingBill(false)
     }
@@ -542,148 +529,156 @@ export default function MesasPage() {
                 <h2 className="font-bold text-gray-900">
                   {billTable.label ?? `Mesa ${billTable.number}`}
                 </h2>
-                <p className="text-xs text-gray-400 mt-0.5">Conta da mesa</p>
+                {bill && !billClosed ? (
+                  <p className="text-xs text-gray-400 mt-0.5">
+                    {bill.items.length > 0
+                      ? `${bill.customerGroups?.length > 1 ? `${bill.customerGroups.length} clientes · ` : ''}${formatCurrency(bill.subtotal)}`
+                      : 'Resumo da mesa'
+                    }
+                  </p>
+                ) : (
+                  <p className="text-xs text-gray-400 mt-0.5">Resumo da mesa</p>
+                )}
               </div>
-              <button onClick={() => setBillTable(null)} className="p-1.5 text-gray-400 hover:text-gray-700 rounded-lg hover:bg-gray-50">
+              <button onClick={() => { setBillTable(null); setConfirmClose(false) }} className="p-1.5 text-gray-400 hover:text-gray-700 rounded-lg hover:bg-gray-50">
                 <X size={16} />
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-5 space-y-4">
-              {billLoading ? (
-                <div className="flex items-center justify-center py-10">
-                  <Loader2 size={22} className="animate-spin text-gray-400" />
+            {/* Closed state */}
+            {billClosed ? (
+              <div className="flex-1 flex flex-col items-center justify-center gap-3 p-8 text-center">
+                <div className={cn(
+                  'w-14 h-14 rounded-2xl flex items-center justify-center',
+                  billClosed === 'success' ? 'bg-emerald-100' : 'bg-amber-100',
+                )}>
+                  <CheckCircle2 size={28} className={billClosed === 'success' ? 'text-emerald-600' : 'text-amber-600'} />
                 </div>
-              ) : !bill ? (
-                <div className="text-center py-10 text-sm text-gray-400">Nenhum pedido encontrado para esta mesa.</div>
-              ) : (
-                <>
-                  {/* In-progress orders warning */}
-                  {bill.inProgressOrders.length > 0 && (
-                    <div className="bg-amber-50 border border-amber-100 rounded-xl px-4 py-3 text-sm text-amber-800">
-                      {bill.inProgressOrders.length} pedido{bill.inProgressOrders.length > 1 ? 's' : ''} ainda em andamento — não incluído na conta.
-                    </div>
-                  )}
-
-                  {/* Delivered items */}
-                  {bill.items.length > 0 ? (
-                    <div className="bg-gray-50 rounded-xl overflow-hidden">
-                      <div className="px-4 py-3 border-b border-gray-100 flex items-center gap-2">
-                        <Receipt size={13} className="text-gray-500" />
-                        <span className="text-sm font-semibold text-gray-700">Itens entregues</span>
-                      </div>
-                      <div className="px-4 py-3 space-y-2">
-                        {bill.items.map((item) => (
-                          <div key={`${item.menuItemId}-${item.unitPrice}`} className="flex items-center justify-between text-sm">
-                            <span className="text-gray-700">
-                              <span className="font-semibold">{item.quantity}x</span> {item.name}
-                            </span>
-                            <span className="font-semibold text-gray-800">{formatCurrency(item.total)}</span>
-                          </div>
-                        ))}
-                      </div>
-                      <div className="px-4 py-3 border-t border-gray-100 flex items-center justify-between">
-                        <span className="text-sm font-bold text-gray-900">Subtotal</span>
-                        <span className="font-extrabold text-gray-900">{formatCurrency(bill.subtotal)}</span>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="text-center py-6 text-sm text-gray-400">Nenhum item entregue ainda</div>
-                  )}
-
-                  {bill.items.length > 0 && (
-                    <>
-                      {/* Tip */}
-                      <div>
-                        <p className="text-sm font-semibold text-gray-700 mb-2">Gorjeta (opcional)</p>
-                        <div className="flex gap-2 mb-2">
-                          {TIP_OPTIONS.map((opt) => (
-                            <button
-                              key={opt.value}
-                              onClick={() => { setTipMode('percent'); setTipPercent(opt.value) }}
-                              className={cn(
-                                'flex-1 py-2 rounded-xl text-xs font-semibold border-2 transition-all',
-                                tipMode === 'percent' && tipPercent === opt.value
-                                  ? 'border-gray-900 bg-gray-900 text-white'
-                                  : 'border-gray-200 text-gray-600'
-                              )}
-                            >
-                              {opt.label}
-                            </button>
-                          ))}
-                          <button
-                            onClick={() => setTipMode('custom')}
-                            className={cn(
-                              'flex-1 py-2 rounded-xl text-xs font-semibold border-2 transition-all',
-                              tipMode === 'custom' ? 'border-gray-900 bg-gray-900 text-white' : 'border-gray-200 text-gray-600'
-                            )}
-                          >
-                            Outro
-                          </button>
-                        </div>
-                        {tipMode === 'custom' && (
-                          <input
-                            type="number" min="0" step="0.01"
-                            placeholder="Valor da gorjeta (R$)"
-                            value={customTip}
-                            onChange={(e) => setCustomTip(e.target.value)}
-                            className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-gray-900"
-                          />
-                        )}
-                      </div>
-
-                      {/* Payment method */}
-                      <div>
-                        <p className="text-sm font-semibold text-gray-700 mb-2">Forma de pagamento</p>
-                        <div className="grid grid-cols-2 gap-2">
-                          {PAYMENT_METHODS.map((m) => (
-                            <button
-                              key={m.value}
-                              onClick={() => setPaymentMethod(m.value)}
-                              className={cn(
-                                'py-2.5 rounded-xl text-sm font-semibold border-2 transition-all',
-                                paymentMethod === m.value
-                                  ? 'border-gray-900 bg-gray-900 text-white'
-                                  : 'border-gray-200 text-gray-600'
-                              )}
-                            >
-                              {m.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    </>
-                  )}
-                </>
-              )}
-            </div>
-
-            {bill && bill.items.length > 0 && (
-              <div className="p-5 border-t border-gray-100 space-y-3 flex-shrink-0">
-                <div className="flex items-center justify-between">
-                  <span className="text-gray-500 text-sm">Total final</span>
-                  <span className="font-extrabold text-xl text-gray-900">
-                    {formatCurrency(
-                      bill.subtotal + (
-                        tipMode === 'percent'
-                          ? bill.subtotal * tipPercent
-                          : parseFloat(customTip || '0')
-                      )
-                    )}
-                  </span>
+                <div>
+                  <p className="font-bold text-gray-900">
+                    {billClosed === 'success' ? 'Conta encerrada com sucesso' : 'Conta já estava encerrada'}
+                  </p>
+                  <p className="text-sm text-gray-400 mt-1">
+                    {billClosed === 'success' ? 'Mesa liberada.' : 'Todos os pedidos já foram pagos.'}
+                  </p>
                 </div>
                 <button
-                  onClick={closeBill}
-                  disabled={closingBill}
-                  className="w-full bg-gray-900 text-white rounded-xl py-3 font-bold text-sm flex items-center justify-center gap-2 hover:bg-gray-800 disabled:opacity-60 transition-all"
+                  onClick={() => { setBillTable(null); setBillClosed(false as false) }}
+                  className="mt-2 px-6 py-2.5 bg-gray-900 text-white rounded-xl text-sm font-semibold hover:bg-gray-800 transition-colors"
                 >
-                  {closingBill
-                    ? <Loader2 size={16} className="animate-spin" />
-                    : <CheckCircle2 size={16} />
-                  }
-                  {closingBill ? 'Processando...' : 'Fechar conta · Marcar como pago'}
+                  Fechar
                 </button>
               </div>
+            ) : (
+              <>
+                <div className="flex-1 overflow-y-auto p-5 space-y-4">
+                  {billLoading ? (
+                    <div className="flex items-center justify-center py-10">
+                      <Loader2 size={22} className="animate-spin text-gray-400" />
+                    </div>
+                  ) : !bill ? (
+                    <div className="text-center py-10 text-sm text-gray-400">Nenhum pedido encontrado para esta mesa.</div>
+                  ) : (
+                    <>
+                      {/* In-progress orders warning */}
+                      {bill.inProgressOrders.length > 0 && (
+                        <div className="bg-amber-50 border border-amber-100 rounded-xl px-4 py-3 text-sm text-amber-800">
+                          {bill.inProgressOrders.length} pedido{bill.inProgressOrders.length > 1 ? 's' : ''} ainda em andamento — não incluído na conta.
+                        </div>
+                      )}
+
+                      {bill.items.length === 0 ? (
+                        <div className="text-center py-6 text-sm text-gray-400">Nenhum item entregue ainda</div>
+                      ) : (bill.customerGroups ?? []).length > 1 ? (
+                        // Multiple customers — grouped view
+                        <div className="space-y-3">
+                          <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Pedidos por cliente</p>
+                          {bill.customerGroups.filter((g) => g.items.length > 0).map((group) => (
+                            <div key={group.customerId ?? group.guestId ?? group.customerName} className="bg-gray-50 rounded-xl overflow-hidden">
+                              <div className="px-4 py-2.5 border-b border-gray-100 flex items-center justify-between">
+                                <span className="text-sm font-semibold text-gray-700">{group.customerName}</span>
+                                <span className="text-sm font-bold text-gray-900">{formatCurrency(group.subtotal)}</span>
+                              </div>
+                              <div className="px-4 py-3 space-y-1.5">
+                                {group.items.map((item) => (
+                                  <div key={`${item.menuItemId}-${item.unitPrice}`} className="flex items-center justify-between text-sm">
+                                    <span className="text-gray-600"><span className="font-medium">{item.quantity}x</span> {item.name}</span>
+                                    <span className="text-gray-700">{formatCurrency(item.total)}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        // Single customer or ungrouped
+                        <div className="bg-gray-50 rounded-xl overflow-hidden">
+                          <div className="px-4 py-3 border-b border-gray-100 flex items-center gap-2">
+                            <Receipt size={13} className="text-gray-500" />
+                            <span className="text-sm font-semibold text-gray-700">Itens entregues</span>
+                          </div>
+                          <div className="px-4 py-3 space-y-2">
+                            {bill.items.map((item) => (
+                              <div key={`${item.menuItemId}-${item.unitPrice}`} className="flex items-center justify-between text-sm">
+                                <span className="text-gray-700">
+                                  <span className="font-semibold">{item.quantity}x</span> {item.name}
+                                </span>
+                                <span className="font-semibold text-gray-800">{formatCurrency(item.total)}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+
+                {bill && bill.items.length > 0 && (
+                  <div className="p-5 border-t border-gray-100 space-y-3 flex-shrink-0">
+                    <div className="flex items-center justify-between">
+                      <span className="text-gray-500 text-sm">Total</span>
+                      <span className="font-extrabold text-xl text-gray-900">{formatCurrency(bill.subtotal)}</span>
+                    </div>
+
+                    {confirmClose ? (
+                      // Confirmation step
+                      <div className="bg-gray-50 rounded-xl p-4 space-y-3">
+                        <div>
+                          <p className="text-sm font-bold text-gray-900">Confirmar fechamento da conta?</p>
+                          <p className="text-xs text-gray-500 mt-0.5">Essa ação irá encerrar a mesa.</p>
+                        </div>
+                        <div className="flex gap-2">
+                          <button
+                            onClick={() => setConfirmClose(false)}
+                            className="flex-1 py-2.5 border border-gray-200 rounded-xl text-sm font-semibold text-gray-600 hover:bg-gray-100 transition-colors"
+                          >
+                            Cancelar
+                          </button>
+                          <button
+                            onClick={closeBill}
+                            disabled={closingBill}
+                            className="flex-1 py-2.5 bg-gray-900 text-white rounded-xl text-sm font-bold flex items-center justify-center gap-2 hover:bg-gray-800 disabled:opacity-60 transition-all"
+                          >
+                            {closingBill
+                              ? <Loader2 size={14} className="animate-spin" />
+                              : <CheckCircle2 size={14} />
+                            }
+                            {closingBill ? 'Processando...' : 'Confirmar'}
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <button
+                        onClick={() => setConfirmClose(true)}
+                        className="w-full bg-gray-900 text-white rounded-xl py-3 font-bold text-sm flex items-center justify-center gap-2 hover:bg-gray-800 transition-all"
+                      >
+                        <CheckCircle2 size={16} />
+                        Marcar como pago
+                      </button>
+                    )}
+                  </div>
+                )}
+              </>
             )}
           </div>
         </div>

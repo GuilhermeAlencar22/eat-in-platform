@@ -90,7 +90,7 @@ export const useCartStore = create<CartStore>()(
         }
       },
 
-      clearCart: () => set({ items: [], sessionCode: null }),
+      clearCart: () => set({ items: [] }),
 
       total: () =>
         get().items.reduce((sum, item) => {

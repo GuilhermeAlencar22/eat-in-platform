@@ -10,14 +10,16 @@ import {
 } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { api } from '@/lib/api'
+import { getOrCreateGuestId } from '@/lib/guestId'
 import { connectSocket, disconnectSocket } from '@/lib/socket'
 import { SOCKET_EVENTS } from '@eatin/shared'
 import { useCustomerAuth } from '@/store/customerAuth'
+import { useCartStore } from '@/store/cart'
 import { CustomerAuthModal } from '@/components/customer/CustomerAuthModal'
 import { PageLoader } from '@/components/ui/Spinner'
 import { formatCurrency, formatDate, formatTime } from '@/lib/utils'
 import { cn } from '@/lib/utils'
-import type { OrderStatus, BillSummary, MenuItem } from '@eatin/shared'
+import type { OrderStatus, BillSummary, CustomerBillGroup, MenuItem } from '@eatin/shared'
 import toast from 'react-hot-toast'
 
 interface CustomerWithOrders {
@@ -47,6 +49,7 @@ const STATUS_CONFIG: Record<OrderStatus, { label: string; dot: string; text: str
 }
 
 const TIP_OPTIONS = [
+  { label: '0%', value: 0 },
   { label: '5%', value: 0.05 },
   { label: '10%', value: 0.10 },
   { label: '15%', value: 0.15 },
@@ -70,24 +73,30 @@ interface CheckoutModalProps {
   bill: BillSummary
   open: boolean
   onClose: () => void
-  onSuccess: () => void
+  onSuccess: (tableFreed?: boolean) => void
   slug: string
   tableId: string
   token: string | null
+  // When set, pays only this customer's portion
+  customerGroup?: CustomerBillGroup | null
+  customerId?: string | null
 }
 
-function CheckoutModal({ bill, open, onClose, onSuccess, tableId, token }: CheckoutModalProps) {
+function CheckoutModal({ bill, open, onClose, onSuccess, tableId, token, customerGroup, customerId }: CheckoutModalProps) {
   const [tipMode, setTipMode] = useState<'percent' | 'custom'>('percent')
-  const [tipPercent, setTipPercent] = useState<number>(0.1)
+  const [tipPercent, setTipPercent] = useState<number>(0)
   const [customTip, setCustomTip] = useState('')
   const [method, setMethod] = useState<PaymentMethod>('PIX')
   const [loading, setLoading] = useState(false)
 
+  const subtotal = customerGroup ? customerGroup.subtotal : bill.subtotal
+  const items = customerGroup ? customerGroup.items : bill.items
+
   const tipValue = tipMode === 'percent'
-    ? parseFloat((bill.subtotal * tipPercent).toFixed(2))
+    ? parseFloat((subtotal * tipPercent).toFixed(2))
     : parseFloat(parseFloat(customTip || '0').toFixed(2))
 
-  const total = parseFloat((bill.subtotal + tipValue).toFixed(2))
+  const total = parseFloat((subtotal + tipValue).toFixed(2))
 
   async function handleCheckout() {
     setLoading(true)
@@ -95,13 +104,26 @@ function CheckoutModal({ bill, open, onClose, onSuccess, tableId, token }: Check
       const headers: Record<string, string> = {}
       if (token) headers['Authorization'] = `Bearer ${token}`
 
-      await api.post(`/orders/table/${tableId}/checkout`, {
-        method,
-        tip: tipValue,
-      }, { headers })
+      let tableFreed = false
+      if (customerGroup) {
+        const res = await api.post(`/orders/table/${tableId}/checkout/customer`, {
+          customerId: customerGroup.customerId ?? undefined,
+          // Guests identify by guestId (UUID), never by name
+          guestId: !customerGroup.customerId ? (customerGroup.guestId ?? getOrCreateGuestId(tableId)) : undefined,
+          method,
+          tip: tipValue,
+        }, { headers })
+        tableFreed = res.data?.tableFreed ?? false
+      } else {
+        await api.post(`/orders/table/${tableId}/checkout`, {
+          method,
+          tip: tipValue,
+        }, { headers })
+        tableFreed = true
+      }
 
-      toast.success('Conta fechada com sucesso!')
-      onSuccess()
+      toast.success(customerGroup ? 'Sua parte foi paga!' : 'Conta fechada com sucesso!')
+      onSuccess(tableFreed)
     } catch (err: any) {
       toast.error(err?.response?.data?.error || 'Erro ao fechar conta')
     } finally {
@@ -128,9 +150,12 @@ function CheckoutModal({ bill, open, onClose, onSuccess, tableId, token }: Check
         className="relative w-full max-w-md bg-white rounded-t-3xl sm:rounded-3xl z-10 max-h-[90vh] flex flex-col"
       >
         <div className="p-5 pb-4 border-b border-gray-100 flex-shrink-0">
-          <h2 className="text-lg font-bold text-gray-900">Fechar conta</h2>
+          <h2 className="text-lg font-bold text-gray-900">
+            {customerGroup ? `Pagar: ${customerGroup.customerName}` : 'Fechar conta'}
+          </h2>
           <p className="text-sm text-gray-400 mt-0.5">
             Mesa {bill.tableLabel ?? bill.tableNumber}
+            {customerGroup && ' · apenas seus itens'}
           </p>
         </div>
 
@@ -139,7 +164,7 @@ function CheckoutModal({ bill, open, onClose, onSuccess, tableId, token }: Check
           <div>
             <p className="text-sm font-semibold text-gray-700 mb-3">Itens entregues</p>
             <div className="space-y-2">
-              {bill.items.map((item) => (
+              {items.map((item) => (
                 <div key={`${item.menuItemId}-${item.unitPrice}`} className="flex items-center justify-between gap-3 text-sm">
                   <span className="text-gray-800">
                     <span className="font-semibold">{item.quantity}x</span> {item.name}
@@ -152,7 +177,7 @@ function CheckoutModal({ bill, open, onClose, onSuccess, tableId, token }: Check
             </div>
             <div className="flex items-center justify-between mt-3 pt-3 border-t border-gray-100">
               <span className="text-sm text-gray-500">Subtotal</span>
-              <span className="font-semibold text-gray-800">{formatCurrency(bill.subtotal)}</span>
+              <span className="font-semibold text-gray-800">{formatCurrency(subtotal)}</span>
             </div>
           </div>
 
@@ -255,6 +280,8 @@ export default function CustomerAccountPage() {
   const tableId = searchParams.get('table')
 
   const { customer, token, isAuthenticated, logout, updateCashback } = useCustomerAuth()
+  const clearSession = useCartStore((s) => s.clearSession)
+  const clearCart = useCartStore((s) => s.clearCart)
   const [data, setData] = useState<CustomerWithOrders | null>(null)
   const [bill, setBill] = useState<BillSummary | null>(null)
   const [cashbackEnabled, setCashbackEnabled] = useState(false)
@@ -262,6 +289,9 @@ export default function CustomerAccountPage() {
   const [billLoading, setBillLoading] = useState(false)
   const [requestingBill, setRequestingBill] = useState(false)
   const [checkoutOpen, setCheckoutOpen] = useState(false)
+  const [checkoutGroup, setCheckoutGroup] = useState<CustomerBillGroup | null>(null)
+  const [paidGroupKey, setPaidGroupKey] = useState<string | null>(null)
+  const [hasPaidMyPart, setHasPaidMyPart] = useState(false)
   const [authOpen, setAuthOpen] = useState(false)
   const [paid, setPaid] = useState(false)
   const router = useRouter()
@@ -275,6 +305,27 @@ export default function CustomerAccountPage() {
   const [saving, setSaving] = useState(false)
 
   const isTableMode = !!tableId
+
+  // Identify current user's group key (same logic as backend grouping)
+  const myGroupKey = (() => {
+    if (!isTableMode) return null
+    if (customer?.id) return customer.id
+    if (tableId) {
+      const guestId = typeof window !== 'undefined'
+        ? localStorage.getItem(`eatin:guest-id:${tableId}`)
+        : null
+      return guestId ?? null
+    }
+    return null
+  })()
+
+  // When the table is fully closed, clear the local session so next visit asks for a new code
+  useEffect(() => {
+    if (paid) {
+      clearSession()
+      clearCart()
+    }
+  }, [paid]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const fetchBill = useCallback(async (silent = false) => {
     if (!tableId) return
@@ -448,6 +499,27 @@ export default function CustomerAccountPage() {
       )
     }
 
+    if (hasPaidMyPart) {
+      return (
+        <div className="min-h-screen bg-gray-50 flex flex-col items-center justify-center px-6 text-center">
+          <div className="w-20 h-20 bg-emerald-100 rounded-3xl flex items-center justify-center mx-auto mb-5">
+            <CheckCircle2 size={36} className="text-emerald-600" />
+          </div>
+          <h2 className="text-2xl font-extrabold text-gray-900 mb-2">Você pagou sua parte!</h2>
+          <p className="text-gray-500 text-sm mb-1">Obrigado pela visita.</p>
+          <p className="text-gray-400 text-xs mb-8 max-w-xs">
+            Se quiser continuar consumindo, escaneie novamente o QR Code da mesa.
+          </p>
+          <Link
+            href={`/menu/${slug}`}
+            className="bg-brand-500 text-white font-semibold px-8 py-3 rounded-2xl text-sm"
+          >
+            Voltar ao menu
+          </Link>
+        </div>
+      )
+    }
+
     const inProgress = bill?.inProgressOrders ?? []
     const hasActiveOrders = inProgress.length > 0
     const hasDeliveredItems = (bill?.items.length ?? 0) > 0
@@ -464,9 +536,16 @@ export default function CustomerAccountPage() {
             >
               <ArrowLeft size={16} className="text-gray-700" />
             </button>
-            <h1 className="flex-1 text-base font-bold text-gray-900">
-              Conta da mesa {bill?.tableLabel ?? bill?.tableNumber ?? ''}
-            </h1>
+            <div className="flex-1 min-w-0">
+              <h1 className="text-base font-bold text-gray-900 leading-tight">
+                Conta da mesa {bill?.tableLabel ?? bill?.tableNumber ?? ''}
+              </h1>
+              {(bill?.customerGroups ?? []).length > 1 && (
+                <p className="text-xs text-brand-500 font-semibold mt-0.5">
+                  Mesa compartilhada · {bill!.customerGroups.length} pessoas
+                </p>
+              )}
+            </div>
             <button
               onClick={() => fetchBill()}
               disabled={billLoading}
@@ -512,85 +591,99 @@ export default function CustomerAccountPage() {
                   </div>
                   <div className="divide-y divide-gray-50">
                     {inProgress.map((order: any) => {
+                      const orderGroupKey = order.customerId ?? order.guestId ?? null
+                      const isMyOrder = myGroupKey !== null && orderGroupKey === myGroupKey
                       const currentIdx = ORDER_TIMELINE.findIndex((s) => s.status === order.status)
                       return (
                         <div key={order.id} className="px-5 py-4">
                           <div className="flex items-center justify-between mb-3">
                             <span className="text-sm font-bold text-gray-800">Pedido #{order.number}</span>
-                            <Link
-                              href={`/menu/${slug}/pedido/${order.id}`}
-                              className="text-xs text-brand-500 font-semibold flex items-center gap-0.5"
-                            >
-                              Ver <ChevronRight size={11} />
-                            </Link>
-                          </div>
-                          {/* Mini timeline */}
-                          <div className="flex items-center gap-0">
-                            {ORDER_TIMELINE.map((step, idx) => {
-                              const Icon = step.icon
-                              const done = idx <= currentIdx
-                              const active = idx === currentIdx
-                              return (
-                                <div key={step.status} className="flex items-center flex-1 last:flex-none">
-                                  <div className="flex flex-col items-center gap-1">
-                                    <div className={cn(
-                                      'w-7 h-7 rounded-xl flex items-center justify-center',
-                                      active && 'bg-amber-500',
-                                      !active && done && 'bg-emerald-100',
-                                      !done && 'bg-gray-100'
-                                    )}>
-                                      <Icon size={13} className={cn(
-                                        active && 'text-white',
-                                        !active && done && 'text-emerald-600',
-                                        !done && 'text-gray-300'
-                                      )} />
-                                    </div>
-                                    <span className={cn(
-                                      'text-[10px] font-semibold',
-                                      active && 'text-amber-600',
-                                      !active && done && 'text-emerald-600',
-                                      !done && 'text-gray-300'
-                                    )}>{step.label}</span>
-                                  </div>
-                                  {idx < ORDER_TIMELINE.length - 1 && (
-                                    <div className={cn(
-                                      'flex-1 h-0.5 mb-4 mx-1',
-                                      idx < currentIdx ? 'bg-emerald-200' : 'bg-gray-100'
-                                    )} />
-                                  )}
-                                </div>
-                              )
-                            })}
-                          </div>
-                          {/* Items summary */}
-                          <div className="mt-3 space-y-1">
-                            {order.items.map((item: any) => (
-                              <div key={item.id} className="flex items-center gap-2 text-xs text-gray-500">
-                                <span className="w-4 h-4 bg-gray-100 rounded text-[10px] font-bold flex items-center justify-center flex-shrink-0">
-                                  {item.quantity}
-                                </span>
-                                <span>{item.menuItem?.name ?? 'Item'}</span>
-                              </div>
-                            ))}
+                            {isMyOrder && (
+                              <Link
+                                href={`/menu/${slug}/pedido/${order.id}`}
+                                className="text-xs text-brand-500 font-semibold flex items-center gap-0.5"
+                              >
+                                Ver <ChevronRight size={11} />
+                              </Link>
+                            )}
                           </div>
 
-                          {/* Edit / Cancel — only while PENDING */}
-                          {order.status === 'PENDING' && (
-                            <div className="flex gap-2 mt-3">
-                              <button
-                                onClick={() => openEdit(order)}
-                                className="flex-1 flex items-center justify-center gap-1.5 py-2 border border-brand-200 text-brand-600 rounded-xl text-xs font-semibold hover:bg-brand-50 active:scale-[0.98] transition-all"
-                              >
-                                <Pencil size={12} />
-                                Editar
-                              </button>
-                              <button
-                                onClick={() => setCancelOrderId(order.id)}
-                                className="flex-1 flex items-center justify-center gap-1.5 py-2 border border-red-200 text-red-600 rounded-xl text-xs font-semibold hover:bg-red-50 active:scale-[0.98] transition-all"
-                              >
-                                <Trash2 size={12} />
-                                Cancelar
-                              </button>
+                          {isMyOrder ? (
+                            <>
+                              {/* Mini timeline — only for own orders */}
+                              <div className="flex items-center gap-0">
+                                {ORDER_TIMELINE.map((step, idx) => {
+                                  const Icon = step.icon
+                                  const done = idx <= currentIdx
+                                  const active = idx === currentIdx
+                                  return (
+                                    <div key={step.status} className="flex items-center flex-1 last:flex-none">
+                                      <div className="flex flex-col items-center gap-1">
+                                        <div className={cn(
+                                          'w-7 h-7 rounded-xl flex items-center justify-center',
+                                          active && 'bg-amber-500',
+                                          !active && done && 'bg-emerald-100',
+                                          !done && 'bg-gray-100'
+                                        )}>
+                                          <Icon size={13} className={cn(
+                                            active && 'text-white',
+                                            !active && done && 'text-emerald-600',
+                                            !done && 'text-gray-300'
+                                          )} />
+                                        </div>
+                                        <span className={cn(
+                                          'text-[10px] font-semibold',
+                                          active && 'text-amber-600',
+                                          !active && done && 'text-emerald-600',
+                                          !done && 'text-gray-300'
+                                        )}>{step.label}</span>
+                                      </div>
+                                      {idx < ORDER_TIMELINE.length - 1 && (
+                                        <div className={cn(
+                                          'flex-1 h-0.5 mb-4 mx-1',
+                                          idx < currentIdx ? 'bg-emerald-200' : 'bg-gray-100'
+                                        )} />
+                                      )}
+                                    </div>
+                                  )
+                                })}
+                              </div>
+                              {/* Items summary */}
+                              <div className="mt-3 space-y-1">
+                                {order.items.map((item: any) => (
+                                  <div key={item.id} className="flex items-center gap-2 text-xs text-gray-500">
+                                    <span className="w-4 h-4 bg-gray-100 rounded text-[10px] font-bold flex items-center justify-center flex-shrink-0">
+                                      {item.quantity}
+                                    </span>
+                                    <span>{item.menuItem?.name ?? 'Item'}</span>
+                                  </div>
+                                ))}
+                              </div>
+                              {/* Edit / Cancel — only while PENDING */}
+                              {order.status === 'PENDING' && (
+                                <div className="flex gap-2 mt-3">
+                                  <button
+                                    onClick={() => openEdit(order)}
+                                    className="flex-1 flex items-center justify-center gap-1.5 py-2 border border-brand-200 text-brand-600 rounded-xl text-xs font-semibold hover:bg-brand-50 active:scale-[0.98] transition-all"
+                                  >
+                                    <Pencil size={12} />
+                                    Editar
+                                  </button>
+                                  <button
+                                    onClick={() => setCancelOrderId(order.id)}
+                                    className="flex-1 flex items-center justify-center gap-1.5 py-2 border border-red-200 text-red-600 rounded-xl text-xs font-semibold hover:bg-red-50 active:scale-[0.98] transition-all"
+                                  >
+                                    <Trash2 size={12} />
+                                    Cancelar
+                                  </button>
+                                </div>
+                              )}
+                            </>
+                          ) : (
+                            /* Other user's order — show minimal info only */
+                            <div className="flex items-center gap-2">
+                              <div className="w-2 h-2 rounded-full bg-amber-400 animate-pulse flex-shrink-0" />
+                              <span className="text-xs text-gray-500">Pedido em andamento</span>
                             </div>
                           )}
                         </div>
@@ -600,38 +693,123 @@ export default function CustomerAccountPage() {
                 </motion.div>
               )}
 
-              {/* Delivered items */}
+              {/* Delivered items — grouped by customer */}
               {hasDeliveredItems ? (
-                <motion.div
-                  initial={{ opacity: 0, y: 12 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.05 }}
-                  className="bg-white rounded-2xl border border-gray-100 overflow-hidden"
-                >
-                  <div className="px-5 py-4 border-b border-gray-50 flex items-center gap-2">
-                    <CheckCircle size={15} className="text-emerald-500" />
-                    <p className="font-bold text-gray-900">Itens entregues</p>
-                  </div>
-                  <div className="px-5 py-4 space-y-3">
-                    {bill!.items.map((item) => (
-                      <div key={`${item.menuItemId}-${item.unitPrice}`} className="flex items-center justify-between gap-3">
-                        <div className="flex items-center gap-2.5">
-                          <span className="w-6 h-6 bg-emerald-100 text-emerald-700 rounded-lg text-xs font-bold flex items-center justify-center flex-shrink-0">
-                            {item.quantity}
-                          </span>
-                          <span className="text-sm text-gray-800 font-medium">{item.name}</span>
-                        </div>
-                        <span className="text-sm font-semibold text-gray-700 flex-shrink-0">
-                          {formatCurrency(item.total)}
-                        </span>
+                <>
+                  {(bill!.customerGroups ?? []).length > 1 ? (
+                    // Multiple customers: show each group; payment button only for own group
+                    <AnimatePresence mode="popLayout">
+                    {(bill!.customerGroups ?? [])
+                      .filter((group) => group.items.length > 0)
+                      .map((group) => {
+                        const groupKey = group.customerId ?? group.guestId ?? group.customerName
+                        const isPaid = paidGroupKey === groupKey
+                        const isMyGroup = myGroupKey !== null && (
+                          group.customerId === myGroupKey || group.guestId === myGroupKey
+                        )
+                        return (
+                          <motion.div
+                            key={groupKey}
+                            initial={{ opacity: 0, y: 12 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={{ opacity: 0, x: -24, height: 0, marginBottom: 0 }}
+                            transition={{ type: 'spring', damping: 25, stiffness: 300 }}
+                            className={cn(
+                              'bg-white rounded-2xl border overflow-hidden mb-4',
+                              isMyGroup ? 'border-brand-100' : 'border-gray-100',
+                            )}
+                          >
+                            <div className={cn(
+                              'px-5 py-4 border-b flex items-center justify-between transition-colors',
+                              isPaid ? 'border-emerald-100 bg-emerald-50' : isMyGroup ? 'border-brand-50 bg-brand-50/40' : 'border-gray-50',
+                            )}>
+                              <div className="flex items-center gap-2.5">
+                                <div className={cn(
+                                  'w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 text-xs font-bold',
+                                  isPaid ? 'bg-emerald-100 text-emerald-600' : isMyGroup ? 'bg-brand-500 text-white' : 'bg-gray-100 text-gray-500',
+                                )}>
+                                  {isPaid
+                                    ? <CheckCircle2 size={15} />
+                                    : getInitials(group.customerName)
+                                  }
+                                </div>
+                                <div>
+                                  <p className={cn('font-bold text-sm leading-tight', isPaid ? 'text-emerald-700' : 'text-gray-900')}>
+                                    {group.customerName}
+                                  </p>
+                                  {isPaid && (
+                                    <span className="text-[10px] font-bold text-emerald-600">Pago</span>
+                                  )}
+                                </div>
+                              </div>
+                              <span className={cn('text-sm font-extrabold', isPaid ? 'text-emerald-600' : isMyGroup ? 'text-brand-600' : 'text-gray-700')}>
+                                {formatCurrency(group.subtotal)}
+                              </span>
+                            </div>
+                            <div className="px-5 py-4 space-y-2">
+                              {group.items.map((item) => (
+                                <div key={`${item.menuItemId}-${item.unitPrice}`} className="flex items-center justify-between gap-3">
+                                  <div className="flex items-center gap-2">
+                                    <span className="w-5 h-5 bg-gray-100 text-gray-600 rounded text-[10px] font-bold flex items-center justify-center flex-shrink-0">
+                                      {item.quantity}
+                                    </span>
+                                    <span className="text-sm text-gray-600">{item.name}</span>
+                                  </div>
+                                  <span className="text-sm text-gray-500 flex-shrink-0">
+                                    {formatCurrency(item.total)}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                            {!isPaid && isMyGroup && (
+                              <div className="px-5 pb-4">
+                                <button
+                                  onClick={() => { setCheckoutGroup(group); setCheckoutOpen(true) }}
+                                  className="w-full flex items-center justify-center gap-2 bg-brand-500 text-white font-bold py-3 rounded-xl text-sm hover:bg-brand-600 active:scale-[0.98] transition-all"
+                                >
+                                  <Receipt size={15} />
+                                  Pagar minha parte · {formatCurrency(group.subtotal)}
+                                </button>
+                              </div>
+                            )}
+                          </motion.div>
+                        )
+                      })}
+                    </AnimatePresence>
+                  ) : (
+                    // Single customer or ungrouped: show flat list
+                    <motion.div
+                      initial={{ opacity: 0, y: 12 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ delay: 0.05 }}
+                      className="bg-white rounded-2xl border border-gray-100 overflow-hidden"
+                    >
+                      <div className="px-5 py-4 border-b border-gray-50 flex items-center gap-2">
+                        <CheckCircle size={15} className="text-emerald-500" />
+                        <p className="font-bold text-gray-900">Itens entregues</p>
                       </div>
-                    ))}
-                  </div>
-                  <div className="px-5 py-4 bg-gray-50 border-t border-gray-100 flex items-center justify-between">
-                    <span className="font-bold text-gray-900">Subtotal entregue</span>
-                    <span className="font-extrabold text-xl text-gray-900">{formatCurrency(bill!.subtotal)}</span>
-                  </div>
-                </motion.div>
+                      <div className="px-5 py-4 space-y-3">
+                        {bill!.items.map((item) => (
+                          <div key={`${item.menuItemId}-${item.unitPrice}`} className="flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-2.5">
+                              <span className="w-6 h-6 bg-emerald-100 text-emerald-700 rounded-lg text-xs font-bold flex items-center justify-center flex-shrink-0">
+                                {item.quantity}
+                              </span>
+                              <span className="text-sm text-gray-800 font-medium">{item.name}</span>
+                            </div>
+                            <span className="text-sm font-semibold text-gray-700 flex-shrink-0">
+                              {formatCurrency(item.total)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="px-5 py-4 bg-gray-50 border-t border-gray-100 flex items-center justify-between">
+                        <span className="font-bold text-gray-900">Subtotal entregue</span>
+                        <span className="font-extrabold text-xl text-gray-900">{formatCurrency(bill!.subtotal)}</span>
+                      </div>
+                    </motion.div>
+                  )}
+                </>
               ) : !hasActiveOrders ? (
                 <motion.div
                   initial={{ opacity: 0, y: 12 }}
@@ -649,9 +827,6 @@ export default function CustomerAccountPage() {
                   </Link>
                 </motion.div>
               ) : null}
-
-              {/* No orders at all */}
-              {!hasAnyOrders && bill !== null ? null : null}
 
               {/* Actions */}
               <motion.div
@@ -677,14 +852,16 @@ export default function CustomerAccountPage() {
                       </button>
                     )}
 
-                    {/* Pay now — primary action */}
-                    <button
-                      onClick={() => setCheckoutOpen(true)}
-                      className="w-full flex items-center justify-center gap-2 bg-brand-500 text-white font-bold py-4 rounded-2xl text-base hover:bg-brand-600 active:scale-[0.98] transition-all shadow-lg shadow-brand-500/20"
-                    >
-                      <Receipt size={18} />
-                      Pagar agora · {formatCurrency(bill!.subtotal)}
-                    </button>
+                    {/* Pay all — only shown when single customer or no groups */}
+                    {(bill!.customerGroups ?? []).length <= 1 && (
+                      <button
+                        onClick={() => { setCheckoutGroup(null); setCheckoutOpen(true) }}
+                        className="w-full flex items-center justify-center gap-2 bg-brand-500 text-white font-bold py-4 rounded-2xl text-base hover:bg-brand-600 active:scale-[0.98] transition-all shadow-lg shadow-brand-500/20"
+                      >
+                        <Receipt size={18} />
+                        Pagar agora · {formatCurrency(bill!.subtotal)}
+                      </button>
+                    )}
 
                     {hasActiveOrders && (
                       <p className="text-center text-xs text-amber-600 font-medium">
@@ -716,14 +893,35 @@ export default function CustomerAccountPage() {
             <CheckoutModal
               bill={bill}
               open={checkoutOpen}
-              onClose={() => setCheckoutOpen(false)}
-              onSuccess={() => {
+              onClose={() => { setCheckoutOpen(false); setCheckoutGroup(null) }}
+              onSuccess={async (tableFreed) => {
                 setCheckoutOpen(false)
-                setPaid(true)
+                const groupKey = checkoutGroup
+                  ? (checkoutGroup.customerId ?? checkoutGroup.guestId ?? checkoutGroup.customerName)
+                  : null
+                setCheckoutGroup(null)
+                if (tableFreed) {
+                  setPaid(true)
+                } else if (groupKey && myGroupKey && (
+                  checkoutGroup?.customerId === myGroupKey || checkoutGroup?.guestId === myGroupKey
+                )) {
+                  // Current user just paid their part — end their session
+                  setHasPaidMyPart(true)
+                  clearSession()
+                  clearCart()
+                } else {
+                  // Another user paid — just refresh the bill
+                  if (groupKey) setPaidGroupKey(groupKey)
+                  setTimeout(() => {
+                    setPaidGroupKey(null)
+                    fetchBill(true)
+                  }, 900)
+                }
               }}
               slug={slug}
               tableId={tableId!}
               token={token}
+              customerGroup={checkoutGroup}
             />
           )}
         </AnimatePresence>

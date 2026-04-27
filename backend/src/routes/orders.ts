@@ -25,6 +25,7 @@ const createOrderSchema = z.object({
   orderType: z.enum(['TABLE', 'DELIVERY']).optional().default('TABLE'),
   sessionCode: z.string().optional(),
   customerName: z.string().optional(),
+  guestId: z.string().optional(),
   notes: z.string().optional(),
   deliveryAddress: deliveryAddressSchema.optional(),
   tip: z.number().min(0).optional().default(0),
@@ -203,6 +204,8 @@ router.post('/', async (req, res, next) => {
         restaurantId: data.restaurantId,
         ...(customer?.id ? { customerId: customer.id } : {}),
         ...(resolvedCustomerName ? { customerName: resolvedCustomerName } : {}),
+        // guestId only for TABLE orders from unauthenticated users
+        ...(!customer?.id && data.orderType === 'TABLE' && data.guestId ? { guestId: data.guestId } : {}),
         notes: data.notes ?? null,
         total,
         tip,
@@ -858,9 +861,10 @@ router.get('/table/:tableId/bill', async (req, res, next) => {
       include: {
         items: { include: { menuItem: { select: { id: true, name: true } } } },
         payments: true,
+        customer: { select: { id: true, name: true } },
       },
       orderBy: { createdAt: 'asc' },
-    })
+    }) as any[]
 
     // Also fetch in-progress orders so frontend can show them as "pending delivery"
     const inProgressOrders = await prisma.order.findMany({
@@ -870,11 +874,12 @@ router.get('/table/:tableId/bill', async (req, res, next) => {
       },
       include: {
         items: { include: { menuItem: { select: { id: true, name: true } } } },
+        customer: { select: { id: true, name: true } },
       },
       orderBy: { createdAt: 'asc' },
     })
 
-    // Group delivered items by menuItemId
+    // Group delivered items by menuItemId (all items, for backward compatibility)
     const itemMap = new Map<string, { name: string; quantity: number; unitPrice: number; total: number }>()
     for (const order of orders) {
       for (const item of order.items) {
@@ -903,6 +908,49 @@ router.get('/table/:tableId/bill', async (req, res, next) => {
       total: v.total,
     }))
 
+    // Group delivered orders by customer
+    const customerGroupMap = new Map<string, {
+      customerId: string | null
+      guestId: string | null
+      customerName: string
+      items: { menuItemId: string; name: string; quantity: number; unitPrice: number; total: number }[]
+      subtotal: number
+    }>()
+
+    for (const order of orders) {
+      const customerId = order.customerId ?? null
+      const guestId = order.guestId ?? null
+      const customerName = order.customer?.name ?? order.customerName ?? 'Convidado'
+      // Group by customerId (authenticated) or guestId (guest with UUID) — never by name
+      const groupKey = customerId ?? guestId ?? `anon:${order.id}`
+
+      if (!customerGroupMap.has(groupKey)) {
+        customerGroupMap.set(groupKey, { customerId, guestId, customerName, items: [], subtotal: 0 })
+      }
+      const group = customerGroupMap.get(groupKey)!
+
+      for (const item of order.items) {
+        const itemPrice = toNum(item.price)
+        const key = `${item.menuItemId}:${itemPrice}`
+        const existing = group.items.find((i) => `${i.menuItemId}:${i.unitPrice}` === key)
+        if (existing) {
+          existing.quantity += item.quantity
+          existing.total += itemPrice * item.quantity
+        } else {
+          group.items.push({
+            menuItemId: item.menuItemId,
+            name: item.nameSnapshot ?? item.menuItem?.name ?? 'Item',
+            quantity: item.quantity,
+            unitPrice: itemPrice,
+            total: itemPrice * item.quantity,
+          })
+        }
+        group.subtotal = parseFloat((group.subtotal + itemPrice * item.quantity).toFixed(2))
+      }
+    }
+
+    const customerGroups = Array.from(customerGroupMap.values())
+
     const subtotal = parseFloat(items.reduce((s, i) => s + i.total, 0).toFixed(2))
     const billRequested = orders.some((o) => o.billRequested) || table.tableStatus === 'BILL_REQUESTED'
 
@@ -914,6 +962,7 @@ router.get('/table/:tableId/bill', async (req, res, next) => {
       orders,
       inProgressOrders,
       items,
+      customerGroups,
       subtotal,
       tip: 0,
       total: subtotal,
@@ -954,6 +1003,175 @@ router.post('/table/:tableId/bill-request', async (req, res, next) => {
 
     return res.json({ success: true, ...payload })
   } catch (err) { next(err) }
+})
+
+// Public - pay only the orders belonging to a specific customer at the table
+router.post('/table/:tableId/checkout/customer', async (req, res, next) => {
+  try {
+    const { tableId } = req.params
+    const io: SocketServer = req.app.get('io')
+
+    const checkoutSchema = z.object({
+      // Authenticated user paying their own orders
+      customerId: z.string().optional(),
+      // Guest paying by their stable UUID (never by name)
+      guestId: z.string().optional(),
+      method: z.enum(['CREDIT_CARD', 'DEBIT_CARD', 'PIX', 'CASH']),
+      tip: z.number().min(0).optional().default(0),
+    })
+    const data = checkoutSchema.parse(req.body)
+
+    if (!data.customerId && !data.guestId) {
+      return res.status(400).json({ error: 'customerId ou guestId é obrigatório' })
+    }
+
+    // Resolve customer from token
+    let customer: { id: string; cashback: import('@prisma/client').Prisma.Decimal } | null = null
+    const authHeader = req.headers.authorization
+    if (authHeader?.startsWith('Bearer ')) {
+      try {
+        const payload = verifyCustomerToken(authHeader.slice(7))
+        customer = await prisma.customer.findUnique({
+          where: { id: payload.customerId },
+          select: { id: true, cashback: true },
+        })
+      } catch { /* guest */ }
+    }
+
+    // Security: authenticated user can only pay their own orders
+    if (data.customerId && customer && data.customerId !== customer.id) {
+      return res.status(403).json({ error: 'Você só pode pagar seus próprios pedidos' })
+    }
+    // Authenticated users must not pay via guestId (that identity belongs to a guest session)
+    if (data.guestId && customer) {
+      return res.status(403).json({ error: 'Você só pode pagar seus próprios pedidos' })
+    }
+
+    const table = await prisma.table.findFirst({
+      where: { id: tableId, isActive: true },
+      select: { id: true, number: true, restaurantId: true, restaurant: { select: { cashbackEnabled: true, cashbackRate: true } } },
+    })
+    if (!table) return res.status(404).json({ error: 'Mesa não encontrada' })
+
+    const cashbackEnabled = table.restaurant?.cashbackEnabled ?? false
+    const cashbackRate = toNum(table.restaurant?.cashbackRate)
+
+    // Find delivered, unpaid orders for this specific customer — inside transaction to prevent race conditions
+    const whereClause: any = {
+      tableId,
+      status: 'DELIVERED',
+      paymentStatus: { not: 'PAID' },
+    }
+    if (data.customerId) {
+      whereClause.customerId = data.customerId
+    } else {
+      whereClause.guestId = data.guestId
+    }
+
+    let tableFreed = false
+    let subtotal = 0
+    let cashbackEarned = 0
+    const tip = round2(data.tip ?? 0)
+
+    await prisma.$transaction(async (tx) => {
+      const orders = await tx.order.findMany({
+        where: whereClause,
+        include: { items: true },
+      })
+
+      if (orders.length === 0) {
+        throw new Error('NO_ORDERS')
+      }
+
+      subtotal = round2(orders.reduce((s, o) => {
+        return s + o.items.reduce((is, i) => is + toNum(i.price) * i.quantity, 0)
+      }, 0))
+
+      const total = round2(subtotal + tip)
+      cashbackEarned = (cashbackEnabled && cashbackRate > 0 && customer)
+        ? round2(total * cashbackRate)
+        : 0
+
+      for (const order of orders) {
+        const orderSubtotal = round2(order.items.reduce((s, i) => s + toNum(i.price) * i.quantity, 0))
+        const orderTip = orders.length === 1 ? tip : round2((orderSubtotal / subtotal) * tip)
+        const orderTotal = round2(orderSubtotal + orderTip)
+        const orderCashbackEarned = (cashbackEnabled && cashbackRate > 0 && customer)
+          ? round2(orderTotal * cashbackRate)
+          : 0
+
+        await tx.payment.create({
+          data: {
+            orderId: order.id,
+            method: data.method,
+            amount: orderTotal,
+            status: 'COMPLETED',
+          },
+        })
+
+        await tx.order.update({
+          where: { id: order.id },
+          data: {
+            paymentStatus: 'PAID',
+            tip: orderTip,
+            total: orderTotal,
+            cashbackEarned: orderCashbackEarned,
+          },
+        })
+      }
+
+      // Credit cashback
+      if (customer && cashbackEarned > 0) {
+        await tx.customer.update({
+          where: { id: customer.id },
+          data: { cashback: { increment: cashbackEarned } },
+        })
+      }
+
+      // Re-check inside transaction: are all table orders now PAID or CANCELLED?
+      const remaining = await tx.order.findMany({
+        where: {
+          tableId,
+          status: { not: 'CANCELLED' },
+          paymentStatus: { not: 'PAID' },
+        },
+        select: { id: true },
+      })
+
+      tableFreed = remaining.length === 0
+
+      if (tableFreed) {
+        await tx.table.update({
+          where: { id: tableId },
+          data: { tableStatus: 'FREE', sessionCode: null },
+        })
+      }
+    }, { isolationLevel: 'Serializable' })
+
+    // Emit socket events outside transaction
+    if (tableFreed) {
+      io.to(`restaurant:${table.restaurantId}`).emit(SOCKET_EVENTS.TABLE_BILL_CLOSED, {
+        tableId,
+        tableNumber: table.number,
+      })
+      // Notify all clients on this table so they see "conta fechada"
+      io.to(`table:${tableId}`).emit(SOCKET_EVENTS.TABLE_BILL_CLOSED, {
+        tableId,
+        tableNumber: table.number,
+      })
+    } else {
+      // Notify all clients that the bill was updated (someone paid their part)
+      io.to(`restaurant:${table.restaurantId}`).emit(SOCKET_EVENTS.TABLE_ORDER_UPDATE, { tableId })
+      io.to(`table:${tableId}`).emit(SOCKET_EVENTS.TABLE_ORDER_UPDATE, { tableId })
+    }
+
+    return res.json({ success: true, subtotal, tip, total: round2(subtotal + tip), cashbackEarned, tableFreed })
+  } catch (err: any) {
+    if (err?.message === 'NO_ORDERS') {
+      return res.status(400).json({ error: 'Nenhum pedido entregue sem pagamento encontrado para este cliente' })
+    }
+    next(err)
+  }
 })
 
 // Public - close the bill for a table (pay all delivered orders)
@@ -1048,18 +1266,40 @@ router.post('/table/:tableId/checkout', async (req, res, next) => {
       })
     }
 
-    // Free the table and rotate session code to invalidate previous customers
-    await prisma.table.update({
-      where: { id: tableId },
-      data: { tableStatus: 'FREE', sessionCode: null },
+    // Only free the table if ALL orders are now PAID or CANCELLED
+    const remaining = await prisma.order.findMany({
+      where: {
+        tableId,
+        status: { not: 'CANCELLED' },
+        paymentStatus: { not: 'PAID' },
+      },
+      select: { id: true },
     })
 
-    io.to(`restaurant:${table.restaurantId}`).emit(SOCKET_EVENTS.TABLE_BILL_CLOSED, {
-      tableId,
-      tableNumber: table.number,
-    })
+    const tableFreedCheckout = remaining.length === 0
 
-    return res.json({ success: true, subtotal, tip, total, cashbackEarned })
+    if (tableFreedCheckout) {
+      await prisma.table.update({
+        where: { id: tableId },
+        data: { tableStatus: 'FREE', sessionCode: null },
+      })
+    }
+
+    if (tableFreedCheckout) {
+      io.to(`restaurant:${table.restaurantId}`).emit(SOCKET_EVENTS.TABLE_BILL_CLOSED, {
+        tableId,
+        tableNumber: table.number,
+      })
+      io.to(`table:${tableId}`).emit(SOCKET_EVENTS.TABLE_BILL_CLOSED, {
+        tableId,
+        tableNumber: table.number,
+      })
+    } else {
+      io.to(`restaurant:${table.restaurantId}`).emit(SOCKET_EVENTS.TABLE_ORDER_UPDATE, { tableId })
+      io.to(`table:${tableId}`).emit(SOCKET_EVENTS.TABLE_ORDER_UPDATE, { tableId })
+    }
+
+    return res.json({ success: true, subtotal, tip, total, cashbackEarned, tableFreed: tableFreedCheckout })
   } catch (err) { next(err) }
 })
 

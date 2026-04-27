@@ -56,6 +56,14 @@ export interface BillItem {
   total: number
 }
 
+export interface CustomerBillGroup {
+  customerId: string | null
+  guestId: string | null
+  customerName: string
+  items: BillItem[]
+  subtotal: number
+}
+
 export interface BillSummary {
   tableId: string
   tableNumber: number
@@ -64,6 +72,7 @@ export interface BillSummary {
   orders: Order[]
   inProgressOrders: Order[]
   items: BillItem[]
+  customerGroups: CustomerBillGroup[]
   subtotal: number
   tip: number
   total: number

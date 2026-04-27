@@ -158,6 +158,7 @@ model Order {
   restaurant   Restaurant  @relation(fields: [restaurantId], references: [id])
   customerId   String?
   customer     Customer?   @relation(fields: [customerId], references: [id])
+  guestId      String?
   items        OrderItem[]
   waiterCalls  WaiterCall[]
   review       Review?

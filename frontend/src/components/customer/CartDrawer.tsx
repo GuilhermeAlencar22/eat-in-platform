@@ -9,6 +9,7 @@ import { formatCurrency } from '@/lib/utils'
 import { Button } from '../ui/Button'
 import { CustomerAuthModal } from './CustomerAuthModal'
 import { api } from '@/lib/api'
+import { getOrCreateGuestId } from '@/lib/guestId'
 import toast from 'react-hot-toast'
 import { useRouter } from 'next/navigation'
 
@@ -88,6 +89,8 @@ export function CartDrawer({ open, onClose, restaurantSlug, cashbackEnabled = fa
         orderType,
         sessionCode: tableId ? (sessionCode || undefined) : undefined,
         customerName: isAuthenticated() ? undefined : (name || undefined),
+        // guestId: stable UUID for guest table orders — used to group and pay per person
+        guestId: (tableId && !isAuthenticated()) ? getOrCreateGuestId(tableId) : undefined,
         ...(isDelivery ? {
           deliveryAddress: {
             street: address.street.trim(),

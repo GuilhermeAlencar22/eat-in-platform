@@ -207,7 +207,7 @@ router.get('/:tableId/bill', requireAuth, async (req, res, next) => {
 router.post('/:tableId/close-bill', requireAuth, async (req, res, next) => {
   try {
     const { method, tip } = z.object({
-      method: z.enum(['CREDIT_CARD', 'DEBIT_CARD', 'PIX', 'CASH']),
+      method: z.enum(['CREDIT_CARD', 'DEBIT_CARD', 'PIX', 'CASH']).optional().default('CASH'),
       tip: z.number().min(0).optional().default(0),
     }).parse(req.body)
 
